@@ -333,7 +333,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     return reportRead("/api/agent/bookings/upcoming", parameters, (body) => bookingSummaryResponse(body, options));
   };
   const bookingCapabilities = async (): Promise<CanonicalResult> =>
-    reportRead("/api/agent/bookings/capabilities", new URLSearchParams({ api_version: "v1" }), bookingCapabilitiesResponse);
+    reportRead("/api/agent/bookings/capabilities", new URLSearchParams({ api_version: "v1" }), (body) => bookingCapabilitiesResponse(body, origin));
   const communications = async (resource: CommunicationResource, id: string, options: CommunicationOptions = {}): Promise<CanonicalResult> => {
     if (!validCommunicationResource(resource) || !validResourceId(id) || !validCommunicationOptions(options)) return failure(400, "invalid_request");
     const parameters = new URLSearchParams([["api_version", "v1"], ...(options.page === undefined ? [] : [["page", String(options.page)]]),
