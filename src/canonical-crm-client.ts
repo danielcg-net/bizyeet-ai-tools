@@ -435,6 +435,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     }
     const serialized = ((): string => { try { return JSON.stringify(input); } catch { return ""; } })();
     if (!serialized || new TextEncoder().encode(serialized).byteLength > 16_384) return failure(400, "invalid_request");
+    const proposal: RecordCreatePreview["record"] | undefined = preview ? (JSON.parse(serialized) as RecordCreatePreview).record : undefined;
     try {
       const token = await dependencies.getAccessToken(origin);
       if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
@@ -444,9 +445,9 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       });
       const body = await boundedResponse(response, 32_768);
       if (!response.ok) return !preview && response.status >= 500 ? failure(response.status, "execution_ambiguous") : recordCreateFailure(response.status, body);
-      const projected = preview ? resource === "promotion"
-        ? leadPromotionPreviewResponse(body, (input as LeadPromotionPreview).record.leadId)
-        : recordCreatePreviewResponse(body, resource)
+      const projected = proposal ? resource === "promotion"
+        ? leadPromotionPreviewResponse(body, proposal.leadId ?? "")
+        : recordCreatePreviewResponse(body, resource, proposal)
         : recordCreateExecutionResponse(body, resource === "promotion" ? "customers" : resource);
       return projected && response.status === (preview ? 200 : 201)
         ? { status: response.status, body: projected } : failure(502, preview ? "invalid_response" : "execution_ambiguous");

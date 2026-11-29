@@ -8,7 +8,7 @@ const receipt = "r".repeat(43);
 const envelope = (data: unknown): Readonly<Record<string, unknown>> => ({ data, meta: { contract_version: "v1", request_id: "synthetic" } });
 const preview = (kind: "customers" | "leads"): Readonly<Record<string, unknown>> => ({ preview_id: id, request_hash: "h".repeat(43),
   expires_at: "2099-01-01T00:00:00.000Z", confirmation_class: "reversible_write", operation: `${kind}.create`,
-  resource_id: "new@example.invalid", resource_label: "New record", proposed_changes: { business: "New record", email: "new@example.invalid" },
+  resource_id: id, resource_label: "New record", proposed_changes: { business: "New record", email: "new@example.invalid" },
   side_effects: ["Create one record"], warnings: [], idempotency_key_format: "uuid",
   approval_path: `/dashboard/#/agent-approvals/${id}` });
 const outcome = (kind: "customers" | "leads"): Readonly<Record<string, unknown>> => ({ resource: {

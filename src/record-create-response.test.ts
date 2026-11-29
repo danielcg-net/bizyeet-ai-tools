@@ -6,10 +6,11 @@ const id = "11111111-1111-4111-8111-111111111111";
 const handle = `crm1.${"a".repeat(64)}.customers.123`;
 const meta = { contract_version: "v1", request_id: "synthetic", private_hint: "never-return" };
 const preview = { preview_id: id, request_hash: "h".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
-  confirmation_class: "reversible_write", operation: "customers.create", resource_id: "new@example.invalid",
+  confirmation_class: "reversible_write", operation: "customers.create", resource_id: id,
   resource_label: "New customer", proposed_changes: { business: "New customer", email: "New@Example.Invalid", birthday: null },
   side_effects: ["Create one customer"], warnings: [], idempotency_key_format: "uuid",
   approval_path: `/dashboard/#/agent-approvals/${id}` };
+const proposal = { business: "New customer", email: "new@example.invalid" };
 const resource = { id: handle, business: "New customer", company: "New customer", contact_name: null,
   updated_at: "2026-09-28T00:00:00.000Z" };
 const outcome = { resource, audit_reference: id };
@@ -27,23 +28,46 @@ await test("create email input supports a bounded subset without claiming comple
 
 await test("create response projections reject email control characters", () => {
   const email = "new\u0000@example.invalid";
-  assert.equal(recordCreatePreviewResponse({ data: { ...preview, resource_id: email,
-    proposed_changes: { ...preview.proposed_changes, email } }, meta }, "customers"), undefined);
+  assert.equal(recordCreatePreviewResponse({ data: { ...preview, proposed_changes: { ...preview.proposed_changes, email } }, meta }, "customers", proposal), undefined);
 });
 
 await test("projects a bounded customer-create preview without upstream metadata or private fields", () => {
-  const projected = recordCreatePreviewResponse({ data: { ...preview, internal_secret: "never-return" }, meta }, "customers");
+  const projected = recordCreatePreviewResponse({ data: { ...preview, internal_secret: "never-return" }, meta }, "customers", proposal);
   assert.deepEqual(projected, { data: preview, meta: { contract_version: "v1", request_id: "synthetic" } });
   assert.equal(recordCreatePreviewResponse({ data: { ...preview, proposed_changes: { ...preview.proposed_changes,
-    provider_payload: "private" } }, meta }, "customers"), undefined);
-  assert.equal(recordCreatePreviewResponse({ data: { ...preview, resource_id: "other@example.invalid" }, meta }, "customers"), undefined);
+    provider_payload: "private" } }, meta }, "customers", proposal), undefined);
+  assert.equal(recordCreatePreviewResponse({ data: { ...preview, resource_id: "other@example.invalid" }, meta }, "customers", proposal), undefined);
+});
+
+await test("binds all submitted create changes and allows documented normalization only", () => {
+  const submitted = { ...proposal, business: "  New customer ", birthday: "", notes: " Keep this note ",
+    billingCountry: "ca", preferredLocale: "fr" };
+  const changes = { ...preview.proposed_changes, notes: "Keep this note", billingCountry: "CA",
+    company: "New customer", preferredLocale: "fr-CA", communicationLocaleSource: "explicit" };
+  assert.ok(recordCreatePreviewResponse({ data: { ...preview, proposed_changes: changes }, meta }, "customers", submitted));
+  [
+    { ...preview, resource_id: "22222222-2222-4222-8222-222222222222", proposed_changes: changes },
+    { ...preview, resource_label: "Other customer", proposed_changes: changes },
+    { ...preview, proposed_changes: { ...changes, business: "Other customer" } },
+    { ...preview, proposed_changes: { ...changes, email: "other@example.invalid" } },
+    { ...preview, proposed_changes: { ...changes, notes: "Changed note" } },
+    { ...preview, proposed_changes: { ...changes, company: "Injected company" } },
+    { ...preview, proposed_changes: { ...changes, preferredLocale: "en" } },
+    { ...preview, proposed_changes: { ...changes, service: "Injected service" } },
+    { ...preview, proposed_changes: { ...preview.proposed_changes } },
+  ].forEach((data) => {
+    assert.equal(recordCreatePreviewResponse({ data, meta }, "customers", submitted), undefined);
+  });
 });
 
 await test("validates the lead-create identity and never exposes hidden resource fields", () => {
-  const leadPreview = { ...preview, operation: "leads.create", proposed_changes: { business: "New lead", email: "new@example.invalid",
-    pipelineStage: "New Lead" } };
-  assert.ok(recordCreatePreviewResponse({ data: leadPreview, meta }, "leads"));
-  assert.equal(recordCreatePreviewResponse({ data: leadPreview, meta }, "customers"), undefined);
+  const leadPreview = { ...preview, operation: "leads.create", resource_label: "New lead",
+    proposed_changes: { business: "New lead", email: "new@example.invalid", pipelineStage: "New Lead", leadSource: "Unknown" } };
+  const leadProposal = { business: "New lead", email: "New@Example.Invalid" };
+  assert.ok(recordCreatePreviewResponse({ data: leadPreview, meta }, "leads", leadProposal));
+  assert.equal(recordCreatePreviewResponse({ data: leadPreview, meta }, "customers", leadProposal), undefined);
+  assert.equal(recordCreatePreviewResponse({ data: { ...leadPreview,
+    proposed_changes: { ...leadPreview.proposed_changes, pipelineStage: "Won" } }, meta }, "leads", leadProposal), undefined);
   const leadResource = { ...resource, id: `crm1.${"a".repeat(64)}.leads.123`, pipeline_stage: "New Lead" };
   assert.deepEqual(recordCreateExecutionResponse({ data: { resource: leadResource, audit_reference: id }, meta }, "leads")?.data,
     { resource: leadResource, audit_reference: id });

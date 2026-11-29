@@ -9,7 +9,7 @@ const key = "22222222-2222-4222-8222-222222222222";
 const approval = { preview_id: previewId, approval_receipt: "r".repeat(43), idempotency_key: key };
 const envelope = (data: unknown): Readonly<Record<string, unknown>> => ({ data, meta: { contract_version: "v1", request_id: "synthetic" } });
 const preview = { preview_id: previewId, request_hash: "h".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
-  confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: leadId,
+  confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: previewId,
   resource_label: "New customer", proposed_changes: { lead_id: leadId, customer_business: "New customer",
     customer_email: "new@example.invalid", lead_pipeline_stage: "Won" },
   side_effects: ["Create one customer, link lead and mark Won. No message is sent."], warnings: [],
@@ -56,6 +56,19 @@ await test("promotion rejects unsupported input and fabricated preview effects b
   assert.equal((await client.previewLeadPromotion({ record: { leadId: "bad/id" } })).status, 400);
   assert.equal(token.mock.callCount(), 0);
   assert.equal((await client.previewLeadPromotion({ record: { leadId } })).status, 502);
+});
+
+await test("promotion keeps the preview ID distinct from the approved lead target", async () => {
+  const orphanId = "22222222-2222-4222-8222-222222222222";
+  const hadLeadId = { ...preview, resource_id: leadId };
+  const unrelatedPreview = { ...preview, resource_id: orphanId };
+  const changedLead = { ...preview, proposed_changes: { ...preview.proposed_changes, lead_id: leadId.replace(".123", ".789") } };
+  const wrongLabel = { ...preview, resource_label: "Other customer" };
+  await Promise.all([hadLeadId, unrelatedPreview, changedLead, wrongLabel].map(async (data) => {
+    const request = mock.fn(() => Promise.resolve(Response.json(envelope(data))));
+    const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: () => Promise.resolve("oauth-token"), request });
+    assert.deepEqual(await client.previewLeadPromotion({ record: { leadId } }), { status: 502, body: { error: { code: "invalid_response" } } });
+  }));
 });
 
 await test("uncertain promotion execution never retries or exposes provider details", async () => {
