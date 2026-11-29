@@ -87,8 +87,8 @@ await test("create rejects accessors in the envelope and record without calling 
   const record = mock.fn(() => proposal.record);
   const name = mock.fn(() => proposal.record.business);
   await Promise.all([
-    { get record() { return record(); } },
-    { record: { ...proposal.record, get business() { return name(); } } },
+    { get record(): RecordCreatePreview["record"] { return record(); } },
+    { record: { ...proposal.record, get business(): string { return name(); } } },
   ].map(async (input) => {
     assert.deepEqual(await client.previewCustomerCreate(input), { status: 400, body: { error: { code: "invalid_request" } } });
   }));

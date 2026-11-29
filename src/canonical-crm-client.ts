@@ -444,8 +444,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
             ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
             : !validRecordCreateInput(proposal, resource))
           : Object.keys(fields).length !== 3 || !uuid(fields.preview_id) || !uuid(fields.idempotency_key)
-            || typeof fields.approval_receipt !== "string" || fields.approval_receipt.length !== 43
-            || !/^[A-Za-z0-9_-]+$/u.test(fields.approval_receipt)) return undefined;
+            || typeof fields.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(fields.approval_receipt)) return undefined;
         const body = JSON.stringify(proposal ? { record: proposal } : fields);
         return new TextEncoder().encode(body).byteLength <= 16_384 ? { body, proposal } : undefined;
       } catch { return undefined; }

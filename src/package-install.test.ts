@@ -673,8 +673,9 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       await context.test("packed promotion preserves approval, replay and read-only recovery", async () => {
         const before = handler.mock.callCount();
         const promoted = await runInstalled(["leads", "promote", "preview", promotionLeadId, "--profile", testProfile(directory)], directory, environment);
-        const proposal = JSON.parse(promoted) as { data: { resource_id: string; operation: string; confirmation_class: string; proposed_changes: unknown } };
+        const proposal = JSON.parse(promoted) as { data: { resource_id: string; resource_label: string; operation: string; confirmation_class: string; proposed_changes: unknown } };
         assert.equal(proposal.data.resource_id, previewId);
+        assert.equal(proposal.data.resource_label, "New customer");
         assert.equal(proposal.data.operation, "leads.promote");
         assert.equal(proposal.data.confirmation_class, "lifecycle_transition");
         assert.deepEqual(proposal.data.proposed_changes, { lead_id: promotionLeadId, customer_business: "New customer",

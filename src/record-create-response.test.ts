@@ -61,6 +61,20 @@ await test("binds all submitted create changes and allows documented normalizati
   });
 });
 
+await test("a supported requested locale binds its normalized value and provenance together", () => {
+  const choices = { ...preview.proposed_changes, preferredLocale: "fr-CA", communicationLocaleSource: "explicit" };
+  const data = { ...preview, proposed_changes: choices };
+  assert.ok(recordCreatePreviewResponse({ data, meta }, "customers", { ...proposal, preferredLocale: " fR-cA " }));
+  assert.equal(recordCreatePreviewResponse({ data, meta }, "customers", { ...proposal, preferredLocale: "fr_CA" }), undefined);
+  assert.equal(recordCreatePreviewResponse({ data, meta }, "customers", proposal), undefined);
+  assert.equal(recordCreatePreviewResponse({ data, meta }, "customers", { ...proposal, communicationLocaleSource: "explicit" }), undefined);
+  assert.equal(recordCreatePreviewResponse({ data, meta }, "customers",
+    { ...proposal, preferredLocale: "fr", communicationLocaleSource: "default" }), undefined);
+  const missingSource = Object.fromEntries(Object.entries(choices).filter(([field]) => field !== "communicationLocaleSource"));
+  assert.equal(recordCreatePreviewResponse({ data: { ...data, proposed_changes: missingSource }, meta },
+    "customers", { ...proposal, preferredLocale: "fr" }), undefined);
+});
+
 await test("validates the lead-create identity and never exposes hidden resource fields", () => {
   const leadPreview = { ...preview, operation: "leads.create", resource_label: "New lead",
     proposed_changes: { business: "New lead", email: "new@example.invalid", pipelineStage: "New Lead", leadSource: "Unknown" } };

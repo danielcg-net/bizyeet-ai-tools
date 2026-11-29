@@ -30,10 +30,14 @@ export const validRecordCreateInput = (value: unknown, kind: CreateResource): bo
   && Object.entries(value).every(([field, entry]) => (kind === "customers" ? customerFields : leadFields).includes(field)
     && ((typeof entry === "string" && entry.length <= 8192) || (field === "birthday" && entry === null)));
 
-const createLocales: Readonly<Record<string, string>> = Object.freeze({
-  en: "en", "en-us": "en", "en-gb": "en", "en-ca": "en",
-  pt: "pt-BR", "pt-br": "pt-BR", fr: "fr-CA", "fr-ca": "fr-CA",
-});
+const createLocales: ReadonlyMap<string, string> = new Map([
+  ["en", "en"], ["en-us", "en"], ["en-gb", "en"], ["en-ca", "en"],
+  ["pt", "pt-BR"], ["pt-br", "pt-BR"], ["fr", "fr-CA"], ["fr-ca", "fr-CA"],
+]);
+
+// Locale aliases ignore surrounding space and case. Unlisted tags are unsupported.
+const submittedCreateLocale = (value: unknown): string | undefined =>
+  typeof value === "string" ? createLocales.get(value.trim().toLowerCase()) : undefined;
 
 /** Match caller-selected values after public normalization and known proposal defaults. */
 const createChangeMatches = (field: string, actual: unknown, proposal: Readonly<Record<string, unknown>>, kind: CreateResource): boolean => {
@@ -41,9 +45,6 @@ const createChangeMatches = (field: string, actual: unknown, proposal: Readonly<
   const text = typeof submitted === "string" ? submitted.trim() : "";
   if (field === "email") return email(actual) && email(submitted) && actual.toLowerCase() === submitted.toLowerCase();
   if (field === "birthday") return actual === (text || null);
-  if (field === "preferredLocale") return Object.hasOwn(createLocales, text.toLowerCase()) && actual === createLocales[text.toLowerCase()];
-  if (field === "communicationLocaleSource") return actual === "explicit" && typeof proposal.preferredLocale === "string"
-    && (submitted === undefined || submitted === "explicit");
   if (field === "company" && !text) return typeof proposal.business === "string" && actual === proposal.business.trim();
   if (kind === "leads" && field === "pipelineStage") return actual === (text || "New Lead") && actual !== "Won";
   if (kind === "leads" && field === "leadSource") return actual === (text || "Unknown");
@@ -58,13 +59,20 @@ export const recordCreatePreviewResponse = (body: unknown, kind: CreateResource,
   const data = body.data;
   const changes = data.proposed_changes;
   const fields = kind === "customers" ? customerFields : leadFields;
+  const locale = submittedCreateLocale(proposal.preferredLocale);
+  const localeSource = proposal.communicationLocaleSource;
   if (!meta || !isUuid(data.preview_id) || !hash(data.request_hash) || !timestamp(data.expires_at)
     || data.confirmation_class !== "reversible_write" || data.operation !== `${kind}.create`
     || data.resource_id !== data.preview_id
     || !record(changes) || !Object.keys(changes).every((field) => fields.includes(field))
     || typeof changes.business !== "string" || !changes.business || data.resource_label !== changes.business || !email(changes.email)
     || !Object.keys(proposal).every((field) => Object.hasOwn(changes, field))
-    || !Object.entries(changes).every(([field, value]) => createChangeMatches(field, value, proposal, kind))
+    || (Object.hasOwn(proposal, "preferredLocale") && locale === undefined)
+    || changes.preferredLocale !== locale
+    || changes.communicationLocaleSource !== (locale === undefined ? undefined : "explicit")
+    || (localeSource !== undefined && localeSource !== changes.communicationLocaleSource)
+    || !Object.entries(changes).every(([field, value]) => field === "preferredLocale" || field === "communicationLocaleSource"
+      || createChangeMatches(field, value, proposal, kind))
     || !Array.isArray(data.side_effects) || !data.side_effects.every((value: unknown) => typeof value === "string")
     || !Array.isArray(data.warnings) || !data.warnings.every((value: unknown) => typeof value === "string")
     || data.idempotency_key_format !== "uuid"

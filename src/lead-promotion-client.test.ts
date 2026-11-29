@@ -59,6 +59,7 @@ await test("promotion rejects unsupported input and fabricated preview effects b
 });
 
 await test("promotion keeps the preview ID distinct from the approved lead target", async () => {
+  assert.notEqual(previewId, leadId);
   const orphanId = "22222222-2222-4222-8222-222222222222";
   const hadLeadId = { ...preview, resource_id: leadId };
   const unrelatedPreview = { ...preview, resource_id: orphanId };
