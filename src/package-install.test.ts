@@ -153,6 +153,54 @@ const serveSyntheticRecordCreate = async (request: IncomingMessage, response: Se
   response.writeHead(operation === "preview" ? 200 : 201, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ data, meta: { contract_version: "v1" } }));
 };
+const promotionLeadId = `crm1.${"a".repeat(64)}.leads.123`;
+const ambiguousPromotionKey = "33333333-3333-4333-8333-333333333333";
+const promotionOutcome = { resource: { id: `crm1.${"a".repeat(64)}.customers.456`, business: "New customer",
+  company: "New customer", contact_name: null, updated_at: "2026-09-28T00:00:00.000Z" }, audit_reference: previewId };
+const serveSyntheticPromotion = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const url = new URL(request.url ?? "/", "https://localhost");
+  assert.equal(request.headers.authorization, "Bearer synthetic-access");
+  const send = (status: number, body: unknown): void => {
+    response.writeHead(status, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(body));
+  };
+  const meta = { contract_version: "v1", request_id: "synthetic-promotion", private_hint: "private-promotion-detail" };
+  if (url.pathname.endsWith("status")) {
+    assert.equal(request.method, "GET");
+    const key = url.searchParams.get("idempotency_key");
+    assert.ok(key === executionKey || key === ambiguousPromotionKey);
+    assert.deepEqual(Object.fromEntries(url.searchParams), { api_version: "v1", preview_id: previewId, idempotency_key: key });
+    send(200, { data: { preview_id: previewId, state: key === ambiguousPromotionKey ? "ambiguous" : "succeeded",
+      retry_mutation: false, reconciliation_required: key === ambiguousPromotionKey,
+      outcome: key === ambiguousPromotionKey ? { status: 503, error: { code: "execution_ambiguous", detail: "private-promotion-detail" } }
+        : { status: 201, data: promotionOutcome }, private_hint: "private-promotion-detail" }, meta });
+    return;
+  }
+  assert.equal(request.method, "POST");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { api_version: "v1" });
+  const input: unknown = JSON.parse(await text(request));
+  if (url.pathname.endsWith("preview")) {
+    assert.deepEqual(input, { record: { leadId: promotionLeadId } });
+    send(200, { data: { preview_id: previewId, request_hash: "h".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
+      confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: promotionLeadId,
+      resource_label: "New customer", proposed_changes: { lead_id: promotionLeadId, customer_business: "New customer",
+        customer_email: "new@example.invalid", lead_pipeline_stage: "Won" },
+      side_effects: ["Create one customer, link lead and mark Won. No message is sent."], warnings: [],
+      idempotency_key_format: "uuid", approval_path: `/dashboard/#/agent-approvals/${previewId}`,
+      private_hint: "private-promotion-detail" }, meta });
+    return;
+  }
+  assert.ok(typeof input === "object" && input !== null && "idempotency_key" in input && "approval_receipt" in input);
+  assert.ok(input.idempotency_key === executionKey || input.idempotency_key === ambiguousPromotionKey);
+  assert.ok(input.approval_receipt === receipt || input.approval_receipt === "x".repeat(43));
+  assert.deepEqual(input, { preview_id: previewId, idempotency_key: input.idempotency_key, approval_receipt: input.approval_receipt });
+  if (input.approval_receipt !== receipt || input.idempotency_key === ambiguousPromotionKey) {
+    send(input.approval_receipt !== receipt ? 403 : 503, { error: { code: "authorization_denied", detail: "private-promotion-detail" } });
+    return;
+  }
+  // A synthetic recorded result validates CLI replay transport, not backend atomicity.
+  send(201, { data: promotionOutcome, meta });
+};
 const syntheticQuoteAcceptance = { quote: { id: quoteId, title: "Transfer", status: "accepted", private_cost: "hidden" },
   service: { id: serviceId, name: "Transfer", status: "scheduled", private_cost: "hidden" },
   already_accepted: false, notification: { attempted: true, sent: false, reconciliation_required: false }, audit_reference: previewId };
@@ -236,6 +284,13 @@ const serveSyntheticServiceUpdate = async (request: IncomingMessage, response: S
 const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): void => {
   const origin = `https://${request.headers.host ?? "127.0.0.1"}`;
   const url = new URL(request.url ?? "/", origin);
+  if (/^\/api\/agent\/leads\/promotion-(preview|execute|status)$/u.test(url.pathname)) {
+    void serveSyntheticPromotion(request, response).catch(() => {
+      response.writeHead(500, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
+    });
+    return;
+  }
   const createMatch = /^\/api\/agent\/(customers|leads)\/create-(preview|execute|status)$/u.exec(url.pathname);
   if (createMatch) {
     void serveSyntheticRecordCreate(request, response, createMatch[1] as "customers" | "leads", createMatch[2] ?? "").catch(() => {
@@ -553,6 +608,44 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         assert.match(reconciled, /"state":"succeeded"/u);
         assert.doesNotMatch(proposed + created + reconciled, /synthetic-access|synthetic-refresh|rrrrrrrr/u);
       }, Promise.resolve());
+      await context.test("packed promotion preserves approval, replay and read-only recovery", async () => {
+        const before = handler.mock.callCount();
+        const promoted = await runInstalled(["leads", "promote", "preview", promotionLeadId, "--profile", testProfile(directory)], directory, environment);
+        const proposal = JSON.parse(promoted) as { data: { operation: string; confirmation_class: string; proposed_changes: unknown } };
+        assert.equal(proposal.data.operation, "leads.promote");
+        assert.equal(proposal.data.confirmation_class, "lifecycle_transition");
+        assert.deepEqual(proposal.data.proposed_changes, { lead_id: promotionLeadId, customer_business: "New customer",
+          customer_email: "new@example.invalid", lead_pipeline_stage: "Won" });
+        const executeArgs = ["leads", "promote", "execute", previewId, "--idempotency-key", executionKey,
+          "--receipt-stdin", "--profile", testProfile(directory)];
+        const executed = await runInstalled(executeArgs, directory, environment, `${receipt}\n`);
+        const replayed = await runInstalled(executeArgs, directory, environment, `${receipt}\n`);
+        assert.deepEqual(JSON.parse(executed) as unknown, { data: promotionOutcome, meta: { contract_version: "v1", request_id: "synthetic-promotion" } });
+        assert.deepEqual(JSON.parse(replayed) as unknown, JSON.parse(executed) as unknown);
+        const statusArgs = ["leads", "promote", "status", previewId, "--idempotency-key", executionKey, "--profile", testProfile(directory)];
+        const recovered = await runInstalled(statusArgs, directory, environment);
+        assert.deepEqual(JSON.parse(recovered) as unknown, { data: { preview_id: previewId, state: "succeeded",
+          retry_mutation: false, reconciliation_required: false, outcome: { status: 201, data: promotionOutcome } }, meta: { contract_version: "v1", request_id: "synthetic-promotion" } });
+        const installedCli = join(directory, "node_modules", "@bizyeet", "cli", "dist", "src", "cli.js");
+        const denied = await runResult(process.execPath, [installedCli, ...executeArgs], directory, environment, `${"x".repeat(43)}\n`);
+        assert.equal(denied.code, 4);
+        assert.match(denied.errors, /authorization_denied/u);
+        const ambiguous = await runResult(process.execPath, [installedCli, ...executeArgs.map((arg) => arg === executionKey ? ambiguousPromotionKey : arg)],
+          directory, environment, `${receipt}\n`);
+        assert.equal(ambiguous.code, 1);
+        assert.match(ambiguous.errors, /execution_ambiguous/u);
+        const uncertain = await runInstalled(statusArgs.map((arg) => arg === executionKey ? ambiguousPromotionKey : arg), directory, environment);
+        assert.deepEqual(JSON.parse(uncertain) as unknown, { data: { preview_id: previewId, state: "ambiguous",
+          retry_mutation: false, reconciliation_required: true, outcome: { status: 503, error: { code: "execution_ambiguous" } } },
+          meta: { contract_version: "v1", request_id: "synthetic-promotion" } });
+        assert.equal(handler.mock.callCount() - before, 7);
+        assert.doesNotMatch(promoted + executed + replayed + recovered + denied.output + denied.errors + ambiguous.output + ambiguous.errors + uncertain,
+          /private-promotion-detail|synthetic-access|synthetic-refresh|rrrrrrrr|xxxxxxxx/u);
+        assert.deepEqual(handler.mock.calls.slice(before).map((call) => ({ method: call.arguments[0].method,
+          path: new URL(call.arguments[0].url ?? "/", "https://localhost").pathname })),
+        ["preview", "execute", "execute", "status", "execute", "execute", "status"].map((operation) => ({
+          method: operation === "status" ? "GET" : "POST", path: `/api/agent/leads/promotion-${operation}` })));
+      });
       assert.match(quotePreview, /"operation":"quote_update"/u);
       assert.match(quoteExecution, /"unit_price":"25\.00"/u);
       assert.match(quoteStatus, /"state":"succeeded"/u);
@@ -624,8 +717,8 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         assert.equal(handler.mock.callCount() - before, 1);
         assert.doesNotMatch(history, /synthetic-access|synthetic-refresh/u);
       }, Promise.resolve());
-      // Current main has 48 requests; customer and lead create each add preview/execute/status.
-      assert.equal(handler.mock.callCount(), 54);
+      // Existing flows make 54 requests; promotion adds seven bounded lifecycle/recovery requests.
+      assert.equal(handler.mock.callCount(), 61);
       const createRequests = handler.mock.calls.map((call) => ({method: call.arguments[0].method,
         path: new URL(call.arguments[0].url ?? "/", "https://localhost").pathname}))
         .filter((call) => /^\/api\/agent\/(customers|leads)\/create-/u.test(call.path));
@@ -645,8 +738,7 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       assert.equal(pageRequests[0].searchParams.has("filter"), false);
       assert.equal(pageRequests[0].hash, "");
       const leadRequests = handler.mock.calls.map((call) => new URL(call.arguments[0].url ?? "/", "https://localhost"))
-        .filter((url) => url.pathname.startsWith("/api/agent/leads") && !url.pathname.includes("/update-")
-          && !url.pathname.includes("/create-") && !url.pathname.endsWith("/communications"));
+        .filter((url) => url.pathname === "/api/agent/leads" || url.pathname === `/api/agent/leads/${encodeURIComponent(opaqueId)}`);
       assert.equal(leadRequests.length, 4);
       assert.ok(leadRequests.every((url) => url.searchParams.get("fields") === "id" && url.searchParams.get("api_version") === "v1"));
       assert.ok(leadRequests.filter((url) => url.pathname === "/api/agent/leads").every((url) => url.searchParams.get("search") === "Synthetic Lead"));
