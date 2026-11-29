@@ -53,6 +53,10 @@ never select another tenant, and a model must never provide a tenant ID.
 
 ## Scope and capability matrix
 
+The [proposed service deposit command contract](bizyeet-645-service-deposit-contract.md)
+is a separate review proposal for BIZYEET-645. It does not add an implemented or
+enabled capability to the matrix below.
+
 `read` operations may run directly. `write` operations use a preview/execute
 pair; there is no implicit execute after preview. The server can return a
 capability as unavailable when the current role, feature plan, or canonical
@@ -71,7 +75,7 @@ service does not allow it.
 | `customers update-preview/execute` | `customers.update_preview/execute` | `customers.write` | reversible write | preview, trusted approval receipt, idempotency key |
 | `quotes create-preview/execute` | `quotes.create_preview/execute` | `customers.write` | reversible write | preview, trusted approval receipt, idempotency key |
 | `bookings update-preview/execute` | `bookings.update_preview/execute` | `bookings.write` | lifecycle transition | preview, trusted approval receipt, idempotency key |
-| `payments mark-received-preview/execute` | `payments.mark_received_preview/execute` | `payments.write` | financial mutation | preview, trusted approval receipt, idempotency key |
+| `payments mark-received-preview/execute` | `payments.mark_received_preview/execute` | `payments.write` and conditional `mail.send` | financial mutation plus any eligible externally visible send | [One trusted approval for all prepared effects](bizyeet-646-payment-received-contract.md), preview, and idempotency key |
 | `mail send-preview/execute` | `mail.send_preview/execute` | `mail.send` | externally visible send | preview, trusted approval receipt, idempotency key |
 
 `admin` permissions are never exposed as an OAuth scope in V1. An attempt to
