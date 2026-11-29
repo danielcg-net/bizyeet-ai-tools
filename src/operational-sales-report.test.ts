@@ -16,6 +16,7 @@ const cohort = { mode: "cohort", source: "service", financial_read: true, covera
 const dates = { start_date: "2026-11-01", end_date: "2026-11-01" };
 const meta = { contract_version: "v1", as_of: "2026-11-03T02:00:00.000Z", request_id: "synthetic-reference", page_size: 25, next_cursor: null,
   period: { basis: "commitment", timezone: "America/Edmonton", start: "2026-11-01T06:00:00.000Z", end: "2026-11-02T07:00:00.000Z",
+    start_date: dates.start_date, end_date: dates.end_date,
     start_inclusive: true, end_inclusive: false } };
 
 void test("Sales reports validate a tenant-local DST period and project only allowed committed values", () => {
@@ -23,7 +24,8 @@ void test("Sales reports validate a tenant-local DST period and project only all
   assert.ok(projected);
   assert.match(JSON.stringify(projected), /known_subtotal_minor.*300/u);
   assert.doesNotMatch(JSON.stringify(projected), /private-id|internal-payment|internal-count/u);
-  assert.equal(salesReportResponse({ data: cohort, meta: { ...meta, period: { ...meta.period, end: "2026-11-02T06:00:00.000Z" } } }, dates), undefined);
+  assert.equal(salesReportResponse({ data: cohort, meta: { ...meta, period: { ...meta.period, end_date: "2026-11-02" } } }, dates), undefined);
+  assert.equal(salesReportResponse({ data: cohort, meta: { ...meta, period: { ...meta.period, end: commitment.committed_at } } }, dates), undefined);
   assert.equal(salesReportResponse({ data: cohort, meta }, { ...dates, currency: "USD" }), undefined);
 });
 

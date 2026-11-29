@@ -1,5 +1,4 @@
 import { correlationReference } from "./agent-error.js";
-import { reportCalendarBoundary } from "./report-period.js";
 
 export const salesReportModes = Object.freeze(["cohort", "activity"] as const);
 export type SalesReportOptions = Readonly<{
@@ -87,12 +86,14 @@ const projectItem = (item: unknown, cohort: boolean, financial: boolean): Readon
 
 const validPeriod = (value: unknown, cohort: boolean, requested: SalesReportOptions): value is Readonly<Record<string, unknown>> => {
   if (!record(value) || value.basis !== (cohort ? "commitment" : "event") || typeof value.timezone !== "string"
-    || value.timezone.length < 1 || value.timezone.length > 128 || value.start_inclusive !== true || value.end_inclusive !== false) return false;
-  if (!requested.start_date || !requested.end_date) return value.start === null && value.end === null;
-  if (!instant(value.start) || !instant(value.end) || value.start >= value.end) return false;
-  const end = new Date(Date.parse(`${requested.end_date}T00:00:00.000Z`) + 86_400_000).toISOString().split("T")[0] ?? "";
-  return reportCalendarBoundary(value.start, requested.start_date, value.timezone) && reportCalendarBoundary(value.end, end, value.timezone);
+    || !/^[A-Za-z0-9_+/-]{1,128}$/u.test(value.timezone) || value.start_inclusive !== true || value.end_inclusive !== false
+    || value.start_date !== (requested.start_date ?? null) || value.end_date !== (requested.end_date ?? null)) return false;
+  return requested.start_date === undefined ? value.start === null && value.end === null
+    : instant(value.start) && instant(value.end) && Date.parse(value.start) < Date.parse(value.end);
 };
+
+const insidePeriod = (value: unknown, { start, end }: Readonly<Record<string, unknown>>): boolean =>
+  !instant(start) || !instant(end) || instant(value) && Date.parse(start) <= Date.parse(value) && Date.parse(value) < Date.parse(end);
 
 /** Project the allowlisted native operational Sales report, leaving all arithmetic to the server. */
 export const salesReportResponse = (value: unknown, requested: SalesReportOptions): Readonly<Record<string, unknown>> | undefined => {
@@ -107,17 +108,20 @@ export const salesReportResponse = (value: unknown, requested: SalesReportOption
     || meta.contract_version !== "v1" || !instant(meta.as_of) || meta.page_size !== limit
     || !(meta.next_cursor === null || !requested.export && data.items.length === limit && cursor(meta.next_cursor))
     || !validPeriod(meta.period, cohort, requested)) return undefined;
+  const period = meta.period;
   const totals = data.financial_read ? projectCurrencies(data.financial_currencies, "metrics", 100) : undefined;
   const subtotals = cohort ? projectSubtotals(data.accepted_subtotals) : undefined;
   const items = data.items.map((item: unknown) => projectItem(item, cohort, data.financial_read === true));
   if (data.financial_read && !totals || cohort && !subtotals || items.some((item) => item === undefined)
     || new Set(items.map((item) => item?.id)).size !== items.length
     || !cohort && !data.financial_read && (data.coverage_complete || data.counts.known_visible !== 0 || data.counts.visible !== null)
-    || requested.currency && items.some((item) => item?.currency !== requested.currency)) return undefined;
+    || requested.currency && items.some((item) => item?.currency !== requested.currency)
+    || items.some((item) => !insidePeriod(item?.[cohort ? "committed_at" : "event_at"], period))) return undefined;
   return { data: { mode, source: "service", financial_read: data.financial_read, coverage_complete: data.coverage_complete,
     counts: { visible: data.counts.visible, known_visible: data.counts.known_visible },
     ...(totals ? { financial_currencies: totals } : {}), ...(subtotals ? { accepted_subtotals: subtotals } : {}), items },
     meta: { contract_version: "v1", request_id: correlationReference(meta.request_id), as_of: meta.as_of,
-      period: { basis: meta.period.basis, timezone: meta.period.timezone, start: meta.period.start, end: meta.period.end,
+      period: { basis: period.basis, timezone: period.timezone, start: period.start, end: period.end,
+        start_date: period.start_date, end_date: period.end_date,
         start_inclusive: true, end_inclusive: false }, page_size: limit, next_cursor: meta.next_cursor } };
 };
