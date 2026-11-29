@@ -47,6 +47,18 @@ await Promise.all([undefined, false, true].map((retryable) => test(`customer con
   assert.equal(recordedFailureCode(failure.code), undefined);
 })));
 
+await Promise.all([undefined, false, true].map((retryable) => test(`disabled CRM is actionable and non-retryable: ${String(retryable)}`, () => {
+  const failure = agentFailure(503, { error: { code: "crm_disabled", retryable,
+    request_id: "synthetic-disabled-crm", message: "private-provider-detail", details: { token: "private-token" } } });
+  assert.deepEqual(failure, { kind: "agent_failure", code: "crm_disabled", status: 503,
+    requestId: "synthetic-disabled-crm", retryable: false });
+  assert.equal(isAgentFailure(failure), true);
+  assert.equal(agentFailureExitCode(failure), 1);
+  assert.match(agentFailureMessage(failure), /CRM is disabled.*tenant administrator/u);
+  assert.doesNotMatch(JSON.stringify(failure) + agentFailureMessage(failure), /private-provider-detail|private-token/u);
+  assert.equal(recordedFailureCode(failure.code), undefined);
+})));
+
 await Promise.all(["execution_ambiguous", "execution_in_progress"].map((code) => test(`quote acceptance ${code} names read-only reconciliation`, () => {
   const failure = agentFailure(503, { error: { code, retryable: false, message: "private-provider-detail" } });
   assert.match(agentFailureMessage(failure), /quotes accept status for an acceptance/u);
