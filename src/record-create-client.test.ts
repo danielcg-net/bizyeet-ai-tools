@@ -80,6 +80,24 @@ await test("create rejects custom serialization without invoking it or loading c
   assert.equal(request.mock.callCount(), 0);
 });
 
+await test("create rejects accessors in the envelope and record without calling them", async () => {
+  const token = mock.fn(() => Promise.resolve("oauth-token"));
+  const request = mock.fn(() => Promise.resolve(Response.json(envelope(preview("customers")))));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
+  const record = mock.fn(() => proposal.record);
+  const name = mock.fn(() => proposal.record.business);
+  await Promise.all([
+    { get record() { return record(); } },
+    { record: { ...proposal.record, get business() { return name(); } } },
+  ].map(async (input) => {
+    assert.deepEqual(await client.previewCustomerCreate(input), { status: 400, body: { error: { code: "invalid_request" } } });
+  }));
+  assert.equal(record.mock.callCount(), 0);
+  assert.equal(name.mock.callCount(), 0);
+  assert.equal(token.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
 await test("create execution rejects escaped, control and non-ASCII approval receipt characters", async () => {
   const token = mock.fn(() => Promise.resolve("oauth-token"));
   const request = mock.fn(() => Promise.resolve(Response.json(envelope(outcome("customers")))));

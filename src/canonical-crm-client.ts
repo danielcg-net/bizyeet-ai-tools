@@ -423,15 +423,22 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         meta: { contract_version: "v1", request_id: correlationReference(metadata.request_id) } } };
     } catch { return failure(503, "request_unavailable"); }
   };
+  const ownDataFields = (value: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | undefined => {
+    const fields = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable);
+    return fields.every(([, descriptor]) => Object.hasOwn(descriptor, "value"))
+      ? Object.fromEntries(fields.map(([key, descriptor]) => [key, descriptor.value as unknown] as const))
+      : undefined;
+  };
+
   const recordCreate = async (input: unknown,
     preview: boolean, resource: CrmResource | "promotion"): Promise<CanonicalResult> => {
     if (!record(input)) return failure(400, "invalid_request");
     // Take one own-field snapshot before validation and serialize only that snapshot.
     const wire = ((): Readonly<{ body: string; proposal: Readonly<Record<string, unknown>> | undefined }> | undefined => {
       try {
-        const fields = Object.fromEntries(Object.entries(input));
-        const proposal = preview && record(fields.record)
-          ? Object.fromEntries(Object.entries(fields.record)) : undefined;
+        const fields = ownDataFields(input);
+        if (!fields) return undefined;
+        const proposal = preview && record(fields.record) ? ownDataFields(fields.record) : undefined;
         if (preview
           ? Object.keys(fields).length !== 1 || !proposal || (resource === "promotion"
             ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
