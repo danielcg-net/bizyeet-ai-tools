@@ -8,6 +8,7 @@ import { validTaxReportOptions, taxReportDefaultFields, type TaxReportOptions } 
 import { taxReportResponse } from "./tax-report-response.js";
 import { marginReportDefaultFields, marginReportEvidenceFields, validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
 import { marginReportResponse } from "./margin-report-response.js";
+import { salesReportResponse, validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validPaymentQuery } from "./payment-contract.js";
 import { validExpenseListOptions } from "./expense-contract.js";
 import { expenseResponse } from "./expense-response.js";
@@ -88,6 +89,7 @@ export type CanonicalCrmClient = Readonly<{
   bookingCapabilities: () => Promise<CanonicalResult>;
   taxReport: (options?: TaxReportOptions) => Promise<CanonicalResult>;
   marginReport: (options?: MarginReportOptions) => Promise<CanonicalResult>;
+  salesReport: (options?: SalesReportOptions) => Promise<CanonicalResult>;
   list: (resource: ReadResource, options?: ListOptions) => Promise<CanonicalResult>;
   get: (resource: ReadResource, id: string, options?: ReadOptions) => Promise<CanonicalResult>;
   previewCustomerUpdate: (input: CustomerUpdatePreview) => Promise<CanonicalResult>;
@@ -369,6 +371,12 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     const parameters = new URLSearchParams([["api_version", "v1"], ...Object.entries(transport as Readonly<Record<string, unknown>>)
       .filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.join(",") : String(value)])]);
     return reportRead("/api/agent/reports/margin", parameters, (body) => marginReportResponse(body, options));
+  };
+  const salesReport = async (options: SalesReportOptions = {}): Promise<CanonicalResult> => {
+    if (!validSalesReportOptions(options)) return failure(400, "invalid_request");
+    const parameters = new URLSearchParams([["api_version", "v1"], ...Object.entries(options as Readonly<Record<string, unknown>>)
+      .filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])]);
+    return reportRead("/api/agent/reports/sales", parameters, (body) => salesReportResponse(body, options));
   };
   const write = async (input: CustomerUpdatePreview | CustomerUpdateExecution, preview: boolean, resource: CrmResource): Promise<CanonicalResult> => {
     if (!record(input)) return failure(400, "invalid_request");
@@ -713,6 +721,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     bookingCapabilities,
     taxReport,
     marginReport,
+    salesReport,
     list: (resource: ReadResource, options: ListOptions = {}): Promise<CanonicalResult> => read(resource, null, options),
     get: (resource: ReadResource, id: string, options: ReadOptions = {}): Promise<CanonicalResult> => read(resource, id, options),
     previewCustomerUpdate: (input: CustomerUpdatePreview): Promise<CanonicalResult> => write(input, true, "customers"),
