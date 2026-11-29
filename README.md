@@ -752,8 +752,10 @@ original UUID idempotency key; they never fall back to provider-specific routes.
 Supply a bounded JSON object with `business` and `email` through a private pipe.
 For example, `record.json` might contain
 `{"business":"Example business","email":"person@example.invalid"}`. Preview
-checks create-only preconditions and returns a dashboard `approval_path`; it
-does not create a record.
+checks create-only preconditions and returns a dashboard `approval_path` for
+the proposal. The response uses the same opaque UUID as `preview_id` and
+`resource_id`. The CLI checks the proposed values against the submitted record
+before showing the approval path.
 
 The draft CLI supports a bounded email input subset: at most 320 characters,
 one `@`, a dotted domain and no whitespace. Unicode local/domain text and quoted

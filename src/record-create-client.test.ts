@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { createCanonicalCrmClient } from "./canonical-crm-client.js";
+import { createCanonicalCrmClient, type RecordCreatePreview } from "./canonical-crm-client.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const key = "22222222-2222-4222-8222-222222222222";
@@ -8,7 +8,7 @@ const receipt = "r".repeat(43);
 const envelope = (data: unknown): Readonly<Record<string, unknown>> => ({ data, meta: { contract_version: "v1", request_id: "synthetic" } });
 const preview = (kind: "customers" | "leads"): Readonly<Record<string, unknown>> => ({ preview_id: id, request_hash: "h".repeat(43),
   expires_at: "2099-01-01T00:00:00.000Z", confirmation_class: "reversible_write", operation: `${kind}.create`,
-  resource_id: "new@example.invalid", resource_label: "New record", proposed_changes: { business: "New record", email: "new@example.invalid" },
+  resource_id: id, resource_label: "New record", proposed_changes: { business: "New record", email: "new@example.invalid" },
   side_effects: ["Create one record"], warnings: [], idempotency_key_format: "uuid",
   approval_path: `/dashboard/#/agent-approvals/${id}` });
 const outcome = (kind: "customers" | "leads"): Readonly<Record<string, unknown>> => ({ resource: {
@@ -59,6 +59,55 @@ await test("create input is bounded and rejects private fields before token acce
     .map(async (record): Promise<void> => {
       assert.deepEqual(await client.previewCustomerCreate({ record }), { status: 400, body: { error: { code: "invalid_request" } } });
     }));
+  assert.equal(token.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+await test("create rejects custom serialization without invoking it or loading credentials", async () => {
+  const token = mock.fn(() => Promise.resolve("oauth-token"));
+  const request = mock.fn(() => Promise.resolve(Response.json(envelope(preview("customers")))));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
+  const toJSON = mock.fn(() => ({ ...proposal, record: { ...proposal.record, business: "Different record" } }));
+  await Promise.all([
+    { ...proposal, toJSON },
+    { record: { ...proposal.record, toJSON } },
+  ].map(async (input) => {
+    assert.deepEqual(await client.previewCustomerCreate(input as unknown as RecordCreatePreview),
+      { status: 400, body: { error: { code: "invalid_request" } } });
+  }));
+  assert.equal(toJSON.mock.callCount(), 0);
+  assert.equal(token.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+await test("create rejects accessors in the envelope and record without calling them", async () => {
+  const token = mock.fn(() => Promise.resolve("oauth-token"));
+  const request = mock.fn(() => Promise.resolve(Response.json(envelope(preview("customers")))));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
+  const record = mock.fn(() => proposal.record);
+  const name = mock.fn(() => proposal.record.business);
+  await Promise.all([
+    { get record(): RecordCreatePreview["record"] { return record(); } },
+    { record: { ...proposal.record, get business(): string { return name(); } } },
+  ].map(async (input) => {
+    assert.deepEqual(await client.previewCustomerCreate(input), { status: 400, body: { error: { code: "invalid_request" } } });
+  }));
+  assert.equal(record.mock.callCount(), 0);
+  assert.equal(name.mock.callCount(), 0);
+  assert.equal(token.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+await test("create execution rejects escaped, control and non-ASCII approval receipt characters", async () => {
+  const token = mock.fn(() => Promise.resolve("oauth-token"));
+  const request = mock.fn(() => Promise.resolve(Response.json(envelope(outcome("customers")))));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
+  await Promise.all([
+    `\\${receipt.slice(1)}`, `é${receipt.slice(1)}`, `${receipt.slice(1)}\n`, `${receipt}\n`,
+  ].map(async (approval_receipt) => {
+    assert.deepEqual(await client.executeCustomerCreate({ ...approval, approval_receipt }),
+      { status: 400, body: { error: { code: "invalid_request" } } });
+  }));
   assert.equal(token.mock.callCount(), 0);
   assert.equal(request.mock.callCount(), 0);
 });

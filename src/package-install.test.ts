@@ -147,7 +147,7 @@ const serveSyntheticRecordCreate = async (request: IncomingMessage, response: Se
     : { preview_id: previewId, idempotency_key: executionKey, approval_receipt: receipt });
   const data = operation === "preview" ? { preview_id: previewId, request_hash: "h".repeat(43),
     expires_at: "2099-01-01T00:00:00.000Z", confirmation_class: "reversible_write", operation: `${kind}.create`,
-    resource_id: "new@example.invalid", resource_label: "Proposed", proposed_changes: { business: "Proposed", email: "new@example.invalid" },
+    resource_id: previewId, resource_label: "Proposed", proposed_changes: { business: "Proposed", email: "new@example.invalid" },
     side_effects: ["Create one record"], warnings: [], idempotency_key_format: "uuid",
     approval_path: `/dashboard/#/agent-approvals/${previewId}` } : execution;
   response.writeHead(operation === "preview" ? 200 : 201, { "Content-Type": "application/json" });
@@ -182,7 +182,7 @@ const serveSyntheticPromotion = async (request: IncomingMessage, response: Serve
   if (url.pathname.endsWith("preview")) {
     assert.deepEqual(input, { record: { leadId: promotionLeadId } });
     send(200, { data: { preview_id: previewId, request_hash: "h".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
-      confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: promotionLeadId,
+      confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: previewId,
       resource_label: "New customer", proposed_changes: { lead_id: promotionLeadId, customer_business: "New customer",
         customer_email: "new@example.invalid", lead_pipeline_stage: "Won" },
       side_effects: ["Create one customer, link lead and mark Won. No message is sent."], warnings: [],
@@ -697,6 +697,7 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         const reconciled = await runInstalled([kind, "create", "status", previewId, "--idempotency-key", executionKey,
           "--profile", testProfile(directory)], directory, environment);
         assert.match(proposed, new RegExp(`"operation":"${kind}\\.create"`, "u"));
+        assert.equal((JSON.parse(proposed) as { data: { resource_id: string } }).data.resource_id, previewId);
         assert.match(created, /"audit_reference":"11111111-1111-4111-8111-111111111111"/u);
         assert.match(reconciled, /"state":"succeeded"/u);
         assert.doesNotMatch(proposed + created + reconciled, /synthetic-access|synthetic-refresh|rrrrrrrr/u);
@@ -704,7 +705,9 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       await context.test("packed promotion preserves approval, replay and read-only recovery", async () => {
         const before = handler.mock.callCount();
         const promoted = await runInstalled(["leads", "promote", "preview", promotionLeadId, "--profile", testProfile(directory)], directory, environment);
-        const proposal = JSON.parse(promoted) as { data: { operation: string; confirmation_class: string; proposed_changes: unknown } };
+        const proposal = JSON.parse(promoted) as { data: { resource_id: string; resource_label: string; operation: string; confirmation_class: string; proposed_changes: unknown } };
+        assert.equal(proposal.data.resource_id, previewId);
+        assert.equal(proposal.data.resource_label, "New customer");
         assert.equal(proposal.data.operation, "leads.promote");
         assert.equal(proposal.data.confirmation_class, "lifecycle_transition");
         assert.deepEqual(proposal.data.proposed_changes, { lead_id: promotionLeadId, customer_business: "New customer",
