@@ -53,6 +53,10 @@ never select another tenant, and a model must never provide a tenant ID.
 
 ## Scope and capability matrix
 
+The [proposed service deposit command contract](bizyeet-645-service-deposit-contract.md)
+is a separate review proposal for BIZYEET-645. It does not add an implemented or
+enabled capability to the matrix below.
+
 `read` operations may run directly. `write` operations use a preview/execute
 pair; there is no implicit execute after preview. The server can return a
 capability as unavailable when the current role, feature plan, or canonical
