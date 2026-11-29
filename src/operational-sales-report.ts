@@ -27,7 +27,7 @@ export const validSalesReportOptions = (value: unknown): value is SalesReportOpt
   if (!record(value) || Object.keys(value).some((key) => !allowed.includes(key))) return false;
   const dates = value.start_date === undefined && value.end_date === undefined
     || date(value.start_date) && date(value.end_date) && value.start_date <= value.end_date;
-  return validMode(value.mode) && dates && (value.currency === undefined || value.mode !== "activity" && currency(value.currency))
+  return validMode(value.mode) && dates && (value.currency === undefined || (value.mode !== "activity" && currency(value.currency)))
     && (value.sort_dir === undefined || value.sort_dir === "asc" || value.sort_dir === "desc")
     && (value.page_size === undefined || count(value.page_size) && value.page_size >= 1 && value.page_size <= 100)
     && (value.cursor === undefined || cursor(value.cursor))
@@ -57,9 +57,9 @@ const projectCurrencies = (value: unknown, key: "metrics" | "amounts_minor", max
   });
   return groups.every((entry) => entry !== undefined) && new Set(groups.map((entry) => entry.currency)).size === groups.length ? groups : undefined;
 };
-const projectSubtotals = (value: unknown): readonly unknown[] | undefined => {
+const projectSubtotals = (value: unknown, selectedCurrency: string | undefined): readonly unknown[] | undefined => {
   if (!Array.isArray(value) || value.length > 100) return undefined;
-  const totals = value.map((entry: unknown) => record(entry) && currency(entry.currency) && integer(entry.known_subtotal_minor)
+  const totals = value.map((entry: unknown) => record(entry) && currency(entry.currency) && (!selectedCurrency || entry.currency === selectedCurrency) && integer(entry.known_subtotal_minor)
     && count(entry.included) && count(entry.unavailable) && typeof entry.coverage_complete === "boolean"
     ? { currency: entry.currency, known_subtotal_minor: entry.known_subtotal_minor, included: entry.included,
         unavailable: entry.unavailable, coverage_complete: entry.coverage_complete } : undefined);
@@ -110,7 +110,7 @@ export const salesReportResponse = (value: unknown, requested: SalesReportOption
     || !validPeriod(meta.period, cohort, requested)) return undefined;
   const period = meta.period;
   const totals = data.financial_read ? projectCurrencies(data.financial_currencies, "metrics", 100) : undefined;
-  const subtotals = cohort ? projectSubtotals(data.accepted_subtotals) : undefined;
+  const subtotals = cohort ? projectSubtotals(data.accepted_subtotals, requested.currency) : undefined;
   const items = data.items.map((item: unknown) => projectItem(item, cohort, data.financial_read === true));
   if (data.financial_read && !totals || cohort && !subtotals || items.some((item) => item === undefined)
     || new Set(items.map((item) => item?.id)).size !== items.length

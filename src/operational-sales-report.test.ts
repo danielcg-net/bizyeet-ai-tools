@@ -29,6 +29,15 @@ void test("Sales reports validate a tenant-local DST period and project only all
   assert.equal(salesReportResponse({ data: cohort, meta }, { ...dates, currency: "USD" }), undefined);
 });
 
+void test("currency-filtered cohorts keep accepted totals in original currency and cash in its own currency", () => {
+  const options = { ...dates, currency: "CAD" };
+  const cash = [{ currency: "USD", metrics: { received_minor: total } }];
+  const data = { ...cohort, financial_currencies: cash };
+  assert.ok(salesReportResponse({ data, meta }, options));
+  assert.equal(salesReportResponse({ data: { ...data, accepted_subtotals: [{ ...subtotal, currency: "USD" }] }, meta }, options), undefined);
+  assert.equal(validSalesReportOptions({ mode: "cohort", currency: "cad" }), false);
+});
+
 void test("activity is event-dated and fails closed if a restricted response contains payment rows", () => {
   const activity = { ...cohort, mode: "activity", items: [{ ...state, id: event, service_id: service, event_type: "receipt",
     event_at: "2026-11-02T04:00:00.000Z", amounts_minor: payment }] };
