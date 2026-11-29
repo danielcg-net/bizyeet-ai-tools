@@ -53,6 +53,7 @@ await test("binds all submitted create changes and allows documented normalizati
     { ...preview, proposed_changes: { ...changes, notes: "Changed note" } },
     { ...preview, proposed_changes: { ...changes, company: "Injected company" } },
     { ...preview, proposed_changes: { ...changes, preferredLocale: "en" } },
+    { ...preview, proposed_changes: Object.fromEntries(Object.entries(changes).filter(([name]) => name !== "preferredLocale")) },
     { ...preview, proposed_changes: { ...changes, service: "Injected service" } },
     { ...preview, proposed_changes: { ...preview.proposed_changes } },
   ].forEach((data) => {

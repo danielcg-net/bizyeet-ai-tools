@@ -425,23 +425,26 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
   };
   const recordCreate = async (input: unknown,
     preview: boolean, resource: CrmResource | "promotion"): Promise<CanonicalResult> => {
-    const wire = ((): Readonly<{ body: string; value: unknown }> | undefined => {
+    if (!record(input)) return failure(400, "invalid_request");
+    // Take one own-field snapshot before validation and serialize only that snapshot.
+    const wire = ((): Readonly<{ body: string; proposal: Readonly<Record<string, unknown>> | undefined }> | undefined => {
       try {
-        const body = JSON.stringify(input);
-        if (!body || new TextEncoder().encode(body).byteLength > 16_384) return undefined;
-        return { body, value: JSON.parse(body) as unknown };
+        const fields = Object.fromEntries(Object.entries(input));
+        const proposal = preview && record(fields.record)
+          ? Object.fromEntries(Object.entries(fields.record)) : undefined;
+        if (preview
+          ? Object.keys(fields).length !== 1 || !proposal || (resource === "promotion"
+            ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
+            : !validRecordCreateInput(proposal, resource))
+          : Object.keys(fields).length !== 3 || !uuid(fields.preview_id) || !uuid(fields.idempotency_key)
+            || typeof fields.approval_receipt !== "string" || fields.approval_receipt.length !== 43
+            || !/^[A-Za-z0-9_-]+$/u.test(fields.approval_receipt)) return undefined;
+        const body = JSON.stringify(proposal ? { record: proposal } : fields);
+        return new TextEncoder().encode(body).byteLength <= 16_384 ? { body, proposal } : undefined;
       } catch { return undefined; }
     })();
-    if (!wire || !record(wire.value)) return failure(400, "invalid_request");
-    const proposal = preview && record(wire.value.record) ? wire.value.record : undefined;
-    if (preview
-      ? Object.keys(wire.value).length !== 1 || !proposal || (resource === "promotion"
-        ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
-        : !validRecordCreateInput(proposal, resource))
-      : Object.keys(wire.value).length !== 3 || !uuid(wire.value.preview_id) || !uuid(wire.value.idempotency_key)
-        || typeof wire.value.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(wire.value.approval_receipt)) {
-      return failure(400, "invalid_request");
-    }
+    if (!wire) return failure(400, "invalid_request");
+    const { proposal } = wire;
     try {
       const token = await dependencies.getAccessToken(origin);
       if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
