@@ -700,6 +700,11 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
           assert.doesNotMatch(preview + execute + status, /private-expense|synthetic-access|synthetic-refresh/u);
         }, Promise.resolve());
         const installedCli = join(directory, "node_modules", "@bizyeet", "cli", "dist", "src", "cli.js");
+        const implicitReceipt = await runResult(process.execPath, [installedCli, "expenses", "create", "execute", previewId,
+          "--idempotency-key", expenseAmbiguousKey, ...profile], directory, environment, `${receipt}\n`);
+        assert.notEqual(implicitReceipt.code, 0);
+        assert.match(implicitReceipt.errors, /Use hidden terminal entry, or --receipt-stdin with a pipe/u);
+        assert.ok(!implicitReceipt.errors.includes(receipt));
         const uncertain = await runResult(process.execPath, [installedCli, "expenses", "create", "execute", previewId,
           "--idempotency-key", expenseAmbiguousKey, "--receipt-stdin", ...profile], directory, environment, `${receipt}\n`);
         assert.equal(uncertain.code, 1);

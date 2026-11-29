@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { createCanonicalCrmClient } from "./canonical-crm-client.js";
-import { expenseWritePreviewResponse, expenseWriteStatusResponse,
+import { expenseWriteExecutionResponse, expenseWritePreviewResponse, expenseWriteStatusResponse,
   validExpenseWriteFields, type ExpenseWriteInvocation } from "./expense-write-response.js";
 
 const fields = { name: "Hosting", category: "hosting", vendor: null, amount: "8.01",
@@ -34,8 +34,34 @@ void test("expense status stays bounded and never authorizes automatic retry", (
 void test("expense inputs require exact money, dates and standalone fields", () => {
   assert.equal(validExpenseWriteFields(fields, "create"), true);
   assert.equal(validExpenseWriteFields({ amount: "90071992547409.91" }, "update"), true);
+  assert.equal(validExpenseWriteFields({ amount: "0001.0" }, "update"), true);
   assert.ok([{ amount: 8.01 }, { amount: "90071992547409.92" }, { incurred_on: "2026-02-30" },
     { currency: "c-a-d" }, { notes: "hidden" }, { schedule_id: "not-allowed" }].every((input) => !validExpenseWriteFields(input, "update")));
+});
+
+void test("expense results match the canonical audit reference for an uppercase preview argument", () => {
+  const resource = { ...fields, id: "expense-id", scheduled: false, period_start: null,
+    created_at: "2026-11-29T20:00:00.000Z", updated_at: "2026-11-29T20:00:00.000Z" };
+  const response = { data: { resource, audit_reference: id }, meta };
+  assert.deepEqual(expenseWriteExecutionResponse(response, id.toUpperCase()), response);
+  assert.equal(expenseWriteExecutionResponse({ ...response, data: { ...response.data, audit_reference: idempotency_key } }, id), undefined);
+});
+
+void test("expense execute preserves canonical rejections and reconciles an unexpected success status", async () => {
+  const request = mock.fn(() => Promise.resolve(Response.json({ error: { code: "conflict" } }, { status: 409 })));
+  const client = createCanonicalCrmClient({ origin: "https://expense.example", getAccessToken: () => Promise.resolve("test-token"), request });
+  const command: ExpenseWriteInvocation = { operation: "create", phase: "execute",
+    input: { preview_id: id, idempotency_key, approval_receipt: "r".repeat(43) } };
+  const conflict = await client.writeExpense(command);
+  assert.equal(conflict.status, 409);
+  assert.match(JSON.stringify(conflict.body), /"code":"conflict"/u);
+  request.mock.mockImplementationOnce(() => Promise.resolve(Response.json({ error: { code: "unsupported_operation" } }, { status: 422 })));
+  const unsupported = await client.writeExpense(command);
+  assert.equal(unsupported.status, 422);
+  assert.match(JSON.stringify(unsupported.body), /"code":"unsupported_operation"/u);
+  request.mock.mockImplementationOnce(() => Promise.resolve(Response.json({}, { status: 202 })));
+  assert.deepEqual(await client.writeExpense(command), { status: 502, body: { error: { code: "execution_ambiguous" } } });
+  assert.equal(request.mock.callCount(), 3);
 });
 
 void test("invalid expense fields fail before obtaining a token", async () => {

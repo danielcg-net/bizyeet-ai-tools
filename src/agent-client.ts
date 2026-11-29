@@ -347,7 +347,7 @@ export const getExpense = async (input: Parameters<typeof getCustomer>[0]): Prom
   return invoke({ ...input, operation: (client) => client.get("expenses", input.resourceId, options) });
 };
 
-/** Run one fixed expense operation through the common bound OAuth profile. */
+/** Refresh expiring credentials before dispatch. Only read-only status may be repeated after a 401. */
 export const writeExpense = (input: WriteSession & Readonly<{ command: ExpenseWriteInvocation }>): Promise<AgentResult> =>
   invoke({ ...input, retryUnauthorized: input.command.phase === "status", operation: (client) => client.writeExpense(input.command) });
 
