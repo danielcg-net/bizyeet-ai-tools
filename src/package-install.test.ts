@@ -94,6 +94,53 @@ const serviceId = "sales1.fingerprint.services.service";
 const quoteLineId = `${quoteId}.items.line`;
 const quoteRevision = { title: "Revised", expectedPricingRevision: 2,
   items: [{ id: quoteLineId, description: "Transfer", quantity: "2", unitPrice: "25.00" }] };
+const expenseId = `exp1.${"a".repeat(64)}.ordinary-expense`;
+const expenseWriteInput = { name: "Approved hosting", category: "hosting", amount: "24.5",
+  currency: "CAD", incurred_on: "2026-11-29" };
+const canonicalExpense = { ...expenseWriteInput, amount: "24.50", status: "due", vendor: null, paid_on: null };
+const expenseChanges = { status: "skipped", incurred_on: "2026-11-30" };
+const expenseAmbiguousKey = "33333333-3333-4333-8333-333333333333";
+const expenseWritePath = /^\/api\/agent\/expenses\/(create|update)-(preview|execute|status)$/u;
+const serveSyntheticExpenseWrite = async (request: IncomingMessage, response: ServerResponse,
+  mode: "create" | "update", phase: string): Promise<void> => {
+  assert.equal(request.headers.authorization, "Bearer synthetic-access");
+  const url = new URL(request.url ?? "/", "https://localhost");
+  assert.equal(url.searchParams.get("api_version"), "v1");
+  const after = mode === "create" ? canonicalExpense : { ...canonicalExpense, ...expenseChanges };
+  const included = { incurred_on: canonicalExpense.incurred_on, currency: canonicalExpense.currency,
+    category: canonicalExpense.category, amount: canonicalExpense.amount, private: "private-expense" };
+  const resource = { ...after, id: expenseId, scheduled: false, period_start: null, created_at: "2026-11-29T00:00:00.000Z",
+    updated_at: "2026-11-29T00:00:00.001Z", notes: "private-expense", tenant_id: "private-expense" };
+  const result = { resource, audit_reference: previewId };
+  const successfulStatus = mode === "create" ? 201 : 200;
+  if (phase === "status") {
+    assert.equal(request.method, "GET");
+    assert.equal(url.searchParams.get("preview_id"), previewId);
+    assert.ok([executionKey, expenseAmbiguousKey].includes(url.searchParams.get("idempotency_key") ?? ""));
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ data: { preview_id: previewId, state: "succeeded", retry_mutation: false,
+      reconciliation_required: false, outcome: { status: successfulStatus, data: result } }, meta: { contract_version: "v1" } }));
+    return;
+  }
+  assert.equal(request.method, "POST");
+  const input = JSON.parse(await text(request)) as Readonly<Record<string, unknown>>;
+  if (phase === "execute" && input.idempotency_key === expenseAmbiguousKey) {
+    assert.deepEqual(input, { preview_id: previewId, idempotency_key: expenseAmbiguousKey, approval_receipt: receipt });
+    response.writeHead(503, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: { code: "execution_ambiguous", message: "private-expense" } }));
+    return;
+  }
+  assert.deepEqual(input, phase === "preview" ? mode === "create" ? { record: expenseWriteInput }
+    : { resource_id: expenseId, changes: expenseChanges }
+    : { preview_id: previewId, idempotency_key: executionKey, approval_receipt: receipt });
+  const data = phase === "preview" ? { preview_id: previewId, request_hash: "b".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
+    confirmation_class: "financial_mutation", operation: `expenses.${mode}`, resource_id: mode === "create" ? null : expenseId,
+    expense_effect: { before: mode === "create" ? null : canonicalExpense, after: { ...after, notes: "private-expense" },
+      report: { before: mode === "create" ? null : included, after: mode === "create" ? included : null } },
+    idempotency_key_format: "uuid", approval_path: `/dashboard/#/agent-approvals/${previewId}` } : result;
+  response.writeHead(phase === "preview" ? 200 : successfulStatus, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ data, meta: { contract_version: "v1" } }));
+};
 const serveSyntheticWrite = async (request: IncomingMessage, response: ServerResponse, preview: boolean, lead: boolean): Promise<void> => {
   assert.equal(request.method, "POST");
   assert.deepEqual(Object.fromEntries(new URL(request.url ?? "/", "https://localhost").searchParams), { api_version: "v1" });
@@ -366,6 +413,14 @@ const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): 
     });
     return;
   }
+  const expenseWrite = expenseWritePath.exec(url.pathname);
+  if (expenseWrite && (expenseWrite[1] === "create" || expenseWrite[1] === "update")) {
+    void serveSyntheticExpenseWrite(request, response, expenseWrite[1], expenseWrite[2] ?? "").catch(() => {
+      response.writeHead(500, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
+    });
+    return;
+  }
   const metadata = url.pathname === "/.well-known/oauth-authorization-server";
   const authorized = request.headers.authorization === "Bearer synthetic-access";
   const historyQuery = ["customers", "leads", "quotes", "services", "payments"].some((resource) => url.pathname === `/api/agent/${resource}/${encodeURIComponent(opaqueId)}/communications`)
@@ -622,6 +677,45 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       assert.deepEqual(JSON.parse(scheduleDetail) as unknown, { data: { id: expenseScheduleId, name: "Monthly fuel", frequency: "monthly" },
         meta: { contract_version: "v1", request_id: "synthetic-schedule" } });
       assert.doesNotMatch(scheduleList + scheduleDetail, /private-schedule-notes|private-tenant|synthetic-access|synthetic-refresh/u);
+      await context.test("packed standalone expenses preserve exact preview, replay and read-only recovery", async () => {
+        const before = handler.mock.callCount();
+        const profile = ["--profile", testProfile(directory)];
+        const read = (value: string): Readonly<{ data: Readonly<Record<string, unknown>> }> =>
+          JSON.parse(value) as Readonly<{ data: Readonly<Record<string, unknown>> }>;
+        await (["create", "update"] as const).reduce(async (previous, mode) => {
+          await previous;
+          const prefix = ["expenses", mode];
+          const preview = await runInstalled([...prefix, "preview", ...(mode === "update" ? [expenseId] : []), "--input-stdin", ...profile],
+            directory, environment, JSON.stringify(mode === "create" ? expenseWriteInput : expenseChanges));
+          const executionArgs = [...prefix, "execute", previewId, "--idempotency-key", executionKey, "--receipt-stdin", ...profile];
+          const execute = await runInstalled(executionArgs, directory, environment, `${receipt}\n`);
+          const replay = await runInstalled(executionArgs, directory, environment, `${receipt}\n`);
+          const status = await runInstalled([...prefix, "status", previewId, "--idempotency-key", executionKey, ...profile], directory, environment);
+          assert.equal(read(preview).data.resource_id, mode === "create" ? null : expenseId);
+          const { expense_effect: effect } = read(preview).data;
+          assert.ok(effect && typeof effect === "object" && "after" in effect && "report" in effect);
+          assert.deepEqual(effect.after, mode === "create" ? canonicalExpense : { ...canonicalExpense, ...expenseChanges });
+          assert.deepEqual(read(execute).data, read(replay).data);
+          assert.deepEqual(read(status).data.outcome, { status: mode === "create" ? 201 : 200, data: read(execute).data });
+          assert.doesNotMatch(preview + execute + status, /private-expense|synthetic-access|synthetic-refresh/u);
+        }, Promise.resolve());
+        const installedCli = join(directory, "node_modules", "@bizyeet", "cli", "dist", "src", "cli.js");
+        const uncertain = await runResult(process.execPath, [installedCli, "expenses", "create", "execute", previewId,
+          "--idempotency-key", expenseAmbiguousKey, "--receipt-stdin", ...profile], directory, environment, `${receipt}\n`);
+        assert.equal(uncertain.code, 1);
+        assert.match(uncertain.errors, /execution_ambiguous.*expenses create status/u);
+        assert.doesNotMatch(uncertain.errors, /private-expense|synthetic-access|synthetic-refresh/u);
+        const recovered = await runInstalled(["expenses", "create", "status", previewId, "--idempotency-key", expenseAmbiguousKey, ...profile],
+          directory, environment);
+        assert.equal(read(recovered).data.state, "succeeded");
+        const calls = handler.mock.calls.slice(before).map(({ arguments: [request] }) => ({
+          method: request.method, path: new URL(request.url ?? "/", "https://localhost").pathname,
+        }));
+        assert.deepEqual(calls, ([["create", ["preview", "execute", "execute", "status"]],
+          ["update", ["preview", "execute", "execute", "status"]], ["create", ["execute", "status"]]] as const)
+          .flatMap(([mode, phases]) => phases.map((phase) => ({ method: phase === "status" ? "GET" : "POST",
+            path: `/api/agent/expenses/${mode}-${phase}` }))));
+      });
       const bookingCapabilities = await runInstalled(["bookings", "capabilities", "--profile", testProfile(directory)], directory, environment);
       assert.deepEqual((JSON.parse(bookingCapabilities) as { data: { booking_provider: string; create: string } }).data,
         { booking_provider: "none", upcoming_summary: "unavailable", availability_slots: "unavailable", booking_detail: "unavailable",
