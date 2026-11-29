@@ -336,7 +336,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     return reportRead("/api/agent/bookings/upcoming", parameters, (body) => bookingSummaryResponse(body, options));
   };
   const bookingCapabilities = async (): Promise<CanonicalResult> =>
-    reportRead("/api/agent/bookings/capabilities", new URLSearchParams({ api_version: "v1" }), bookingCapabilitiesResponse);
+    reportRead("/api/agent/bookings/capabilities", new URLSearchParams({ api_version: "v1" }), (body) => bookingCapabilitiesResponse(body, origin));
   const communications = async (resource: CommunicationResource, id: string, options: CommunicationOptions = {}): Promise<CanonicalResult> => {
     if (!validCommunicationResource(resource) || !validResourceId(id) || !validCommunicationOptions(options)) return failure(400, "invalid_request");
     const parameters = new URLSearchParams([["api_version", "v1"], ...(options.page === undefined ? [] : [["page", String(options.page)]]),
@@ -426,30 +426,46 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         meta: { contract_version: "v1", request_id: correlationReference(metadata.request_id) } } };
     } catch { return failure(503, "request_unavailable"); }
   };
+  const ownDataFields = (value: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | undefined => {
+    const fields = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable);
+    return fields.every(([, descriptor]) => Object.hasOwn(descriptor, "value"))
+      ? Object.fromEntries(fields.map(([key, descriptor]) => [key, descriptor.value as unknown] as const))
+      : undefined;
+  };
+
   const recordCreate = async (input: unknown,
     preview: boolean, resource: CrmResource | "promotion"): Promise<CanonicalResult> => {
-    if (!record(input) || (preview
-      ? Object.keys(input).length !== 1 || (resource === "promotion"
-        ? !record(input.record) || Object.keys(input.record).length !== 1 || !validResourceId(input.record.leadId)
-        : !validRecordCreateInput(input.record, resource))
-      : Object.keys(input).length !== 3 || !uuid(input.preview_id) || !uuid(input.idempotency_key)
-        || typeof input.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(input.approval_receipt))) {
-      return failure(400, "invalid_request");
-    }
-    const serialized = ((): string => { try { return JSON.stringify(input); } catch { return ""; } })();
-    if (!serialized || new TextEncoder().encode(serialized).byteLength > 16_384) return failure(400, "invalid_request");
+    if (!record(input)) return failure(400, "invalid_request");
+    // Take one own-field snapshot before validation and serialize only that snapshot.
+    const wire = ((): Readonly<{ body: string; proposal: Readonly<Record<string, unknown>> | undefined }> | undefined => {
+      try {
+        const fields = ownDataFields(input);
+        if (!fields) return undefined;
+        const proposal = preview && record(fields.record) ? ownDataFields(fields.record) : undefined;
+        if (preview
+          ? Object.keys(fields).length !== 1 || !proposal || (resource === "promotion"
+            ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
+            : !validRecordCreateInput(proposal, resource))
+          : Object.keys(fields).length !== 3 || !uuid(fields.preview_id) || !uuid(fields.idempotency_key)
+            || typeof fields.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(fields.approval_receipt)) return undefined;
+        const body = JSON.stringify(proposal ? { record: proposal } : fields);
+        return new TextEncoder().encode(body).byteLength <= 16_384 ? { body, proposal } : undefined;
+      } catch { return undefined; }
+    })();
+    if (!wire) return failure(400, "invalid_request");
+    const { proposal } = wire;
     try {
       const token = await dependencies.getAccessToken(origin);
       if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
       const response = await request(`${origin}/api/agent/${resource === "promotion" ? "leads/promotion" : `${resource}/create`}-${preview ? "preview" : "execute"}?api_version=v1`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
-        body: serialized, redirect: "error", signal: AbortSignal.timeout(15_000),
+        body: wire.body, redirect: "error", signal: AbortSignal.timeout(15_000),
       });
       const body = await boundedResponse(response, 32_768);
       if (!response.ok) return !preview && response.status >= 500 ? failure(response.status, "execution_ambiguous") : recordCreateFailure(response.status, body);
-      const projected = preview ? resource === "promotion"
-        ? leadPromotionPreviewResponse(body, (input as LeadPromotionPreview).record.leadId)
-        : recordCreatePreviewResponse(body, resource)
+      const projected = proposal ? resource === "promotion"
+        ? leadPromotionPreviewResponse(body, typeof proposal.leadId === "string" ? proposal.leadId : "")
+        : recordCreatePreviewResponse(body, resource, proposal)
         : recordCreateExecutionResponse(body, resource === "promotion" ? "customers" : resource);
       return projected && response.status === (preview ? 200 : 201)
         ? { status: response.status, body: projected } : failure(502, preview ? "invalid_response" : "execution_ambiguous");

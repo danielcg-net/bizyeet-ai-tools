@@ -194,7 +194,7 @@ const serveSyntheticRecordCreate = async (request: IncomingMessage, response: Se
     : { preview_id: previewId, idempotency_key: executionKey, approval_receipt: receipt });
   const data = operation === "preview" ? { preview_id: previewId, request_hash: "h".repeat(43),
     expires_at: "2099-01-01T00:00:00.000Z", confirmation_class: "reversible_write", operation: `${kind}.create`,
-    resource_id: "new@example.invalid", resource_label: "Proposed", proposed_changes: { business: "Proposed", email: "new@example.invalid" },
+    resource_id: previewId, resource_label: "Proposed", proposed_changes: { business: "Proposed", email: "new@example.invalid" },
     side_effects: ["Create one record"], warnings: [], idempotency_key_format: "uuid",
     approval_path: `/dashboard/#/agent-approvals/${previewId}` } : execution;
   response.writeHead(operation === "preview" ? 200 : 201, { "Content-Type": "application/json" });
@@ -229,7 +229,7 @@ const serveSyntheticPromotion = async (request: IncomingMessage, response: Serve
   if (url.pathname.endsWith("preview")) {
     assert.deepEqual(input, { record: { leadId: promotionLeadId } });
     send(200, { data: { preview_id: previewId, request_hash: "h".repeat(43), expires_at: "2099-01-01T00:00:00.000Z",
-      confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: promotionLeadId,
+      confirmation_class: "lifecycle_transition", operation: "leads.promote", resource_id: previewId,
       resource_label: "New customer", proposed_changes: { lead_id: promotionLeadId, customer_business: "New customer",
         customer_email: "new@example.invalid", lead_pipeline_stage: "Won" },
       side_effects: ["Create one customer, link lead and mark Won. No message is sent."], warnings: [],
@@ -445,9 +445,10 @@ const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): 
           startDate: "2026-01-01", endDate: "2026-01-31", endDateExclusive: "2026-02-01", todayDate: "2026-01-15",
           startInclusive: true, endInclusive: false },
         source: { provider: "d1", view: "completed_services", readCompletedAt: "2026-01-15T12:00:00.000Z" } } }
-    : bookingCapabilityQuery ? { data: { booking_provider: "none", upcoming_summary: "unavailable",
-      availability_slots: "unavailable", booking_detail: "unavailable", create: "unavailable",
-      reschedule: "unavailable", cancel: "unavailable", booking_links: { in_person: "unavailable", online: "unavailable" },
+    : bookingCapabilityQuery ? { data: { booking_provider: "setmore", upcoming_summary: "unsupported",
+      availability_slots: "unsupported", booking_detail: "unsupported", create: "external_link_only",
+      reschedule: "unsupported", cancel: "unsupported", booking_links: { in_person: "configured", online: "unavailable" },
+      booking_destination: { state: "configured", path: "/booking" },
       booking_url: "https://private.example.test" }, meta: { contract_version: "v1", tenant_id: "private" } }
     : historyQuery ? { data: { items: [{ id: "synthetic-delivery", kind: "email", status: "sent" }], total: 21 }, meta: { contract_version: "v1", request_id: "synthetic-history", page: 2, page_size: 20, total_pages: 2 } }
     : statusQuery && url.pathname === "/api/agent/quotes/accept-status" ? { data: { preview_id: previewId, state: "succeeded",
@@ -633,7 +634,8 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       if (!address || typeof address === "string") throw new Error("Expected a loopback test port.");
       const archive = await packedArchive(directory);
       await runNpm(["install", "--ignore-scripts", "--no-audit", "--no-fund", archive], directory);
-      const environment = { ...await credentialConfig(directory, `https://127.0.0.1:${String(address.port)}`), NODE_EXTRA_CA_CERTS: certificate };
+      const origin = `https://127.0.0.1:${String(address.port)}`;
+      const environment = { ...await credentialConfig(directory, origin), NODE_EXTRA_CA_CERTS: certificate };
       const check = await runInstalled(["auth", "check", "--profile", testProfile(directory)], directory, environment);
       const list = await runInstalled(["customers", "list", "--limit", "1", "--fields", "id", "--profile", testProfile(directory)], directory, environment);
       const listed: unknown = JSON.parse(list);
@@ -721,11 +723,15 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
           .flatMap(([mode, phases]) => phases.map((phase) => ({ method: phase === "status" ? "GET" : "POST",
             path: `/api/agent/expenses/${mode}-${phase}` }))));
       });
+      const beforeCapabilities = handler.mock.callCount();
       const bookingCapabilities = await runInstalled(["bookings", "capabilities", "--profile", testProfile(directory)], directory, environment);
       assert.deepEqual((JSON.parse(bookingCapabilities) as { data: { booking_provider: string; create: string } }).data,
-        { booking_provider: "none", upcoming_summary: "unavailable", availability_slots: "unavailable", booking_detail: "unavailable",
-          create: "unavailable", reschedule: "unavailable", cancel: "unavailable", booking_links: { in_person: "unavailable", online: "unavailable" } });
+        { booking_provider: "setmore", upcoming_summary: "unsupported", availability_slots: "unsupported", booking_detail: "unsupported",
+          create: "external_link_only", reschedule: "unsupported", cancel: "unsupported", booking_links: { in_person: "configured", online: "unavailable" },
+          booking_destination: { state: "configured", url: `${origin}/booking` } });
       assert.doesNotMatch(bookingCapabilities, /booking_url|private|synthetic-access|synthetic-refresh/u);
+      assert.deepEqual(handler.mock.calls.slice(beforeCapabilities).map(({ arguments: [request] }) => ({ method: request.method, url: request.url })),
+        [{ method: "GET", url: "/api/agent/bookings/capabilities?api_version=v1" }]);
       await context.test("packed booking summaries preserve counts, unavailable states and response bounds", async () => {
         const before = handler.mock.callCount();
         const baseArgs = ["bookings", "upcoming", "--profile", testProfile(directory)];
@@ -796,6 +802,7 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         const reconciled = await runInstalled([kind, "create", "status", previewId, "--idempotency-key", executionKey,
           "--profile", testProfile(directory)], directory, environment);
         assert.match(proposed, new RegExp(`"operation":"${kind}\\.create"`, "u"));
+        assert.equal((JSON.parse(proposed) as { data: { resource_id: string } }).data.resource_id, previewId);
         assert.match(created, /"audit_reference":"11111111-1111-4111-8111-111111111111"/u);
         assert.match(reconciled, /"state":"succeeded"/u);
         assert.doesNotMatch(proposed + created + reconciled, /synthetic-access|synthetic-refresh|rrrrrrrr/u);
@@ -803,7 +810,9 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       await context.test("packed promotion preserves approval, replay and read-only recovery", async () => {
         const before = handler.mock.callCount();
         const promoted = await runInstalled(["leads", "promote", "preview", promotionLeadId, "--profile", testProfile(directory)], directory, environment);
-        const proposal = JSON.parse(promoted) as { data: { operation: string; confirmation_class: string; proposed_changes: unknown } };
+        const proposal = JSON.parse(promoted) as { data: { resource_id: string; resource_label: string; operation: string; confirmation_class: string; proposed_changes: unknown } };
+        assert.equal(proposal.data.resource_id, previewId);
+        assert.equal(proposal.data.resource_label, "New customer");
         assert.equal(proposal.data.operation, "leads.promote");
         assert.equal(proposal.data.confirmation_class, "lifecycle_transition");
         assert.deepEqual(proposal.data.proposed_changes, { lead_id: promotionLeadId, customer_business: "New customer",

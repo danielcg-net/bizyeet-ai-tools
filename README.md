@@ -353,14 +353,16 @@ and unsupported providers remain explicit errors. Do not infer a bookable slot,
 provider action, or tenant from a successful count. The matching MCP tool is
 `bizyeet_bookings_upcoming` and advertises the same `bookings.read` OAuth scope.
 
-The source-only `bookings capabilities` contract requires the matching canonical
-backend endpoint to be merged and deployed; it is not yet a released feature.
-It reports configured support for upcoming summaries, slots, detail, creation,
-rescheduling, cancellation and booking links without returning URLs or customer
-data. `external_link_only` means a configured booking link exists, not that the
-CLI or MCP tool can create a booking. Configuration is not proof of live provider
-health; use the bounded upcoming read to verify a provider read. The matching
-read-only MCP tool is `bizyeet_bookings_capabilities` (`bookings.read`).
+`bookings capabilities` reports configured support for upcoming summaries, slots,
+detail, creation, rescheduling, cancellation and booking links. Servers that
+include `booking_destination` can provide a same-tenant `/booking` URL for a
+human to use. The CLI displays the URL without opening it and omits provider
+URLs and customer data. Disabled, unconfigured, unsupported and unavailable
+destinations have no URL. Older servers omit the destination field.
+`external_link_only` describes a link handoff. The CLI cannot create a booking.
+Use the bounded upcoming read to verify provider-read health. The read-only MCP
+tool `bizyeet_bookings_capabilities` (`bookings.read`) reports the capability
+matrix without the destination.
 
 ## Communication history contract (not yet released)
 
@@ -778,8 +780,10 @@ original UUID idempotency key; they never fall back to provider-specific routes.
 Supply a bounded JSON object with `business` and `email` through a private pipe.
 For example, `record.json` might contain
 `{"business":"Example business","email":"person@example.invalid"}`. Preview
-checks create-only preconditions and returns a dashboard `approval_path`; it
-does not create a record.
+checks create-only preconditions and returns a dashboard `approval_path` for
+the proposal. The response uses the same opaque UUID as `preview_id` and
+`resource_id`. The CLI checks the proposed values against the submitted record
+before showing the approval path.
 
 The draft CLI supports a bounded email input subset: at most 320 characters,
 one `@`, a dotted domain and no whitespace. Unicode local/domain text and quoted
