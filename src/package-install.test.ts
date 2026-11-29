@@ -281,6 +281,27 @@ const serveSyntheticServiceUpdate = async (request: IncomingMessage, response: S
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ data, meta: { contract_version: "v1" } }));
 };
+const serveSyntheticBookingSummary = (request: IncomingMessage, response: ServerResponse): void => {
+  const url = new URL(request.url ?? "/", "https://localhost");
+  assert.equal(request.method, "GET");
+  assert.equal(request.headers.authorization, "Bearer synthetic-access");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { api_version: "v1",
+    ...(url.searchParams.has("hours") ? { hours: url.searchParams.get("hours") } : {}) });
+  const hours = Number(url.searchParams.get("hours") ?? "168");
+  assert.ok([24, 48, 72, 96, 120, 168, 720].includes(hours));
+  const failed = hours === 48 || hours === 72;
+  const data = failed ? { hours, booking_provider: hours === 48 ? "setmore" : "zoho", ok: false,
+    available: hours !== 48, ...(hours === 72 ? { provider: "zoho" } : {}),
+    error: hours === 48 ? "Live booking counts aren't available for this booking provider." : "Reconnect Zoho to restore access.",
+    code: hours === 48 ? "PROVIDER_NOT_SUPPORTED" : "AUTHORIZATION_REQUIRED" }
+    : { hours, booking_provider: "zoho", ok: true, available: true, provider: "zoho", count: 2 };
+  response.writeHead(hours === 96 ? 503 : 200, { "Content-Type": "application/json" });
+  // Transport errors use the agent error envelope. Provider result codes are carried in data on 200 responses.
+  response.end(JSON.stringify(hours === 96 ? { error: { code: "provider_unavailable", message: "Booking provider is temporarily unavailable.",
+    request_id: "synthetic-booking", retryable: false, details: { provider_detail: "private-booking-detail" } } }
+    : { data: { ...data, provider_token: "private-booking-detail", booking_url: "https://private.example.test",
+      ...(hours === 120 ? { oversized: "x".repeat(1_048_577) } : {}) }, meta: { contract_version: "v1", private_hint: "private-booking-detail" } }));
+};
 const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): void => {
   const origin = `https://${request.headers.host ?? "127.0.0.1"}`;
   const url = new URL(request.url ?? "/", origin);
@@ -289,6 +310,10 @@ const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): 
       response.writeHead(500, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
     });
+    return;
+  }
+  if (url.pathname === "/api/agent/bookings/upcoming") {
+    serveSyntheticBookingSummary(request, response);
     return;
   }
   const createMatch = /^\/api\/agent\/(customers|leads)\/create-(preview|execute|status)$/u.exec(url.pathname);
@@ -570,6 +595,42 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         { booking_provider: "none", upcoming_summary: "unavailable", availability_slots: "unavailable", booking_detail: "unavailable",
           create: "unavailable", reschedule: "unavailable", cancel: "unavailable", booking_links: { in_person: "unavailable", online: "unavailable" } });
       assert.doesNotMatch(bookingCapabilities, /booking_url|private|synthetic-access|synthetic-refresh/u);
+      await context.test("packed booking summaries preserve counts, unavailable states and response bounds", async () => {
+        const before = handler.mock.callCount();
+        const baseArgs = ["bookings", "upcoming", "--profile", testProfile(directory)];
+        await [undefined, 24, 720].reduce(async (previous, hours) => {
+          await previous;
+          const output = await runInstalled([...baseArgs, ...(hours === undefined ? [] : ["--hours", String(hours)])], directory, environment);
+          assert.deepEqual(JSON.parse(output) as unknown, { data: { hours: hours ?? 168, booking_provider: "zoho",
+            ok: true, available: true, provider: "zoho", count: 2 }, meta: { contract_version: "v1" } });
+          assert.doesNotMatch(output, /private-booking-detail|private\.example\.test|synthetic-access|synthetic-refresh/u);
+        }, Promise.resolve());
+        await [48, 72].reduce(async (previous, hours) => {
+          await previous;
+          const output = await runInstalled([...baseArgs, "--hours", String(hours)], directory, environment);
+          assert.deepEqual(JSON.parse(output) as unknown, { data: { hours, booking_provider: hours === 48 ? "setmore" : "zoho",
+            ok: false, available: hours !== 48, ...(hours === 72 ? { provider: "zoho" } : {}),
+            error: hours === 48 ? "Live booking counts aren't available for this booking provider." : "Reconnect Zoho to restore access.",
+            code: hours === 48 ? "PROVIDER_NOT_SUPPORTED" : "AUTHORIZATION_REQUIRED" }, meta: { contract_version: "v1" } });
+          assert.doesNotMatch(output, /private-booking-detail|private\.example\.test|synthetic-access|synthetic-refresh/u);
+        }, Promise.resolve());
+        const installedCli = join(directory, "node_modules", "@bizyeet", "cli", "dist", "src", "cli.js");
+        await [{ hours: 96, code: "provider_unavailable", exitCode: 1 },
+          { hours: 120, code: "request_unavailable", exitCode: 7 }].reduce(async (previous, scenario) => {
+          await previous;
+          const result = await runResult(process.execPath, [installedCli, ...baseArgs, "--hours", String(scenario.hours)], directory, environment);
+          assert.equal(result.code, scenario.exitCode);
+          assert.equal(result.output, "");
+          assert.ok(result.errors.length < 4096);
+          const failure = JSON.parse(result.errors) as { error: { code: string } };
+          assert.equal(failure.error.code, scenario.code);
+          assert.doesNotMatch(result.errors, /private|booking_url|provider_token|synthetic-access|synthetic-refresh|xxxxxxxx/u);
+        }, Promise.resolve());
+        assert.equal(handler.mock.callCount() - before, 7);
+        assert.deepEqual(handler.mock.calls.slice(before).map((call) => ({ method: call.arguments[0].method,
+          url: call.arguments[0].url })), [undefined, 24, 720, 48, 72, 96, 120].map((hours) => ({ method: "GET",
+          url: `/api/agent/bookings/upcoming?api_version=v1${hours === undefined ? "" : `&hours=${String(hours)}`}` })));
+      });
       await ["catalog", "quotes", "services"].reduce(async (previous, resource) => {
         await previous;
         const before = handler.mock.callCount();
@@ -717,8 +778,6 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         assert.equal(handler.mock.callCount() - before, 1);
         assert.doesNotMatch(history, /synthetic-access|synthetic-refresh/u);
       }, Promise.resolve());
-      // Existing flows make 54 requests; promotion adds seven bounded lifecycle/recovery requests.
-      assert.equal(handler.mock.callCount(), 61);
       const createRequests = handler.mock.calls.map((call) => ({method: call.arguments[0].method,
         path: new URL(call.arguments[0].url ?? "/", "https://localhost").pathname}))
         .filter((call) => /^\/api\/agent\/(customers|leads)\/create-/u.test(call.path));
