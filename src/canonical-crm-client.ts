@@ -425,28 +425,34 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
   };
   const recordCreate = async (input: unknown,
     preview: boolean, resource: CrmResource | "promotion"): Promise<CanonicalResult> => {
-    if (!record(input) || (preview
-      ? Object.keys(input).length !== 1 || (resource === "promotion"
-        ? !record(input.record) || Object.keys(input.record).length !== 1 || !validResourceId(input.record.leadId)
-        : !validRecordCreateInput(input.record, resource))
-      : Object.keys(input).length !== 3 || !uuid(input.preview_id) || !uuid(input.idempotency_key)
-        || typeof input.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(input.approval_receipt))) {
+    const wire = ((): Readonly<{ body: string; value: unknown }> | undefined => {
+      try {
+        const body = JSON.stringify(input);
+        if (!body || new TextEncoder().encode(body).byteLength > 16_384) return undefined;
+        return { body, value: JSON.parse(body) as unknown };
+      } catch { return undefined; }
+    })();
+    if (!wire || !record(wire.value)) return failure(400, "invalid_request");
+    const proposal = preview && record(wire.value.record) ? wire.value.record : undefined;
+    if (preview
+      ? Object.keys(wire.value).length !== 1 || !proposal || (resource === "promotion"
+        ? Object.keys(proposal).length !== 1 || !validResourceId(proposal.leadId)
+        : !validRecordCreateInput(proposal, resource))
+      : Object.keys(wire.value).length !== 3 || !uuid(wire.value.preview_id) || !uuid(wire.value.idempotency_key)
+        || typeof wire.value.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(wire.value.approval_receipt)) {
       return failure(400, "invalid_request");
     }
-    const serialized = ((): string => { try { return JSON.stringify(input); } catch { return ""; } })();
-    if (!serialized || new TextEncoder().encode(serialized).byteLength > 16_384) return failure(400, "invalid_request");
-    const proposal: RecordCreatePreview["record"] | undefined = preview ? (JSON.parse(serialized) as RecordCreatePreview).record : undefined;
     try {
       const token = await dependencies.getAccessToken(origin);
       if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
       const response = await request(`${origin}/api/agent/${resource === "promotion" ? "leads/promotion" : `${resource}/create`}-${preview ? "preview" : "execute"}?api_version=v1`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
-        body: serialized, redirect: "error", signal: AbortSignal.timeout(15_000),
+        body: wire.body, redirect: "error", signal: AbortSignal.timeout(15_000),
       });
       const body = await boundedResponse(response, 32_768);
       if (!response.ok) return !preview && response.status >= 500 ? failure(response.status, "execution_ambiguous") : recordCreateFailure(response.status, body);
       const projected = proposal ? resource === "promotion"
-        ? leadPromotionPreviewResponse(body, proposal.leadId ?? "")
+        ? leadPromotionPreviewResponse(body, typeof proposal.leadId === "string" ? proposal.leadId : "")
         : recordCreatePreviewResponse(body, resource, proposal)
         : recordCreateExecutionResponse(body, resource === "promotion" ? "customers" : resource);
       return projected && response.status === (preview ? 200 : 201)

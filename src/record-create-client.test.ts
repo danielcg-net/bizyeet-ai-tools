@@ -63,6 +63,19 @@ await test("create input is bounded and rejects private fields before token acce
   assert.equal(request.mock.callCount(), 0);
 });
 
+await test("create validates the actual submitted envelope before loading credentials", async () => {
+  const token = mock.fn(() => Promise.resolve("oauth-token"));
+  const request = mock.fn(() => Promise.resolve(Response.json(envelope(preview("customers")))));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
+  const serializedNull = { ...proposal, toJSON: (): null => null };
+  const serializedDifferentShape = { ...proposal, toJSON: (): string => "unexpected" };
+  await Promise.all([serializedNull, serializedDifferentShape].map(async (input) => {
+    assert.deepEqual(await client.previewCustomerCreate(input), { status: 400, body: { error: { code: "invalid_request" } } });
+  }));
+  assert.equal(token.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
 await test("uncertain create execution never retries or exposes private provider details", async () => {
   const request = mock.fn(() => Promise.reject(new Error("private-provider-detail")));
   const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: () => Promise.resolve("oauth-token"), request });
