@@ -43,6 +43,8 @@ The public MCP schemas advertise totals and IDs up to 512 characters.
 Server errors retain their HTTP status and structured error envelope, including
 authorization, unsupported operations, provider failures and stale cursors. A
 transport failure is explicit; it cannot become an empty successful list.
+If CRM is explicitly disabled, the CLI preserves `crm_disabled` (HTTP 503),
+reports it with exit code 1, and directs the user to their tenant administrator.
 Changing providers or reconnecting an account invalidates old IDs/cursors at the
 server. Consumers must start a fresh query when told a cursor is invalid.
 
