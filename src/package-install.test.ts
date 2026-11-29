@@ -390,9 +390,10 @@ const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): 
           startDate: "2026-01-01", endDate: "2026-01-31", endDateExclusive: "2026-02-01", todayDate: "2026-01-15",
           startInclusive: true, endInclusive: false },
         source: { provider: "d1", view: "completed_services", readCompletedAt: "2026-01-15T12:00:00.000Z" } } }
-    : bookingCapabilityQuery ? { data: { booking_provider: "none", upcoming_summary: "unavailable",
-      availability_slots: "unavailable", booking_detail: "unavailable", create: "unavailable",
-      reschedule: "unavailable", cancel: "unavailable", booking_links: { in_person: "unavailable", online: "unavailable" },
+    : bookingCapabilityQuery ? { data: { booking_provider: "setmore", upcoming_summary: "unsupported",
+      availability_slots: "unsupported", booking_detail: "unsupported", create: "external_link_only",
+      reschedule: "unsupported", cancel: "unsupported", booking_links: { in_person: "configured", online: "unavailable" },
+      booking_destination: { state: "configured", path: "/booking" },
       booking_url: "https://private.example.test" }, meta: { contract_version: "v1", tenant_id: "private" } }
     : historyQuery ? { data: { items: [{ id: "synthetic-delivery", kind: "email", status: "sent" }], total: 21 }, meta: { contract_version: "v1", request_id: "synthetic-history", page: 2, page_size: 20, total_pages: 2 } }
     : statusQuery && url.pathname === "/api/agent/quotes/accept-status" ? { data: { preview_id: previewId, state: "succeeded",
@@ -578,7 +579,8 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       if (!address || typeof address === "string") throw new Error("Expected a loopback test port.");
       const archive = await packedArchive(directory);
       await runNpm(["install", "--ignore-scripts", "--no-audit", "--no-fund", archive], directory);
-      const environment = { ...await credentialConfig(directory, `https://127.0.0.1:${String(address.port)}`), NODE_EXTRA_CA_CERTS: certificate };
+      const origin = `https://127.0.0.1:${String(address.port)}`;
+      const environment = { ...await credentialConfig(directory, origin), NODE_EXTRA_CA_CERTS: certificate };
       const check = await runInstalled(["auth", "check", "--profile", testProfile(directory)], directory, environment);
       const list = await runInstalled(["customers", "list", "--limit", "1", "--fields", "id", "--profile", testProfile(directory)], directory, environment);
       const listed: unknown = JSON.parse(list);
@@ -622,11 +624,15 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       assert.deepEqual(JSON.parse(scheduleDetail) as unknown, { data: { id: expenseScheduleId, name: "Monthly fuel", frequency: "monthly" },
         meta: { contract_version: "v1", request_id: "synthetic-schedule" } });
       assert.doesNotMatch(scheduleList + scheduleDetail, /private-schedule-notes|private-tenant|synthetic-access|synthetic-refresh/u);
+      const beforeCapabilities = handler.mock.callCount();
       const bookingCapabilities = await runInstalled(["bookings", "capabilities", "--profile", testProfile(directory)], directory, environment);
       assert.deepEqual((JSON.parse(bookingCapabilities) as { data: { booking_provider: string; create: string } }).data,
-        { booking_provider: "none", upcoming_summary: "unavailable", availability_slots: "unavailable", booking_detail: "unavailable",
-          create: "unavailable", reschedule: "unavailable", cancel: "unavailable", booking_links: { in_person: "unavailable", online: "unavailable" } });
+        { booking_provider: "setmore", upcoming_summary: "unsupported", availability_slots: "unsupported", booking_detail: "unsupported",
+          create: "external_link_only", reschedule: "unsupported", cancel: "unsupported", booking_links: { in_person: "configured", online: "unavailable" },
+          booking_destination: { state: "configured", url: `${origin}/booking` } });
       assert.doesNotMatch(bookingCapabilities, /booking_url|private|synthetic-access|synthetic-refresh/u);
+      assert.deepEqual(handler.mock.calls.slice(beforeCapabilities).map(({ arguments: [request] }) => ({ method: request.method, url: request.url })),
+        [{ method: "GET", url: "/api/agent/bookings/capabilities?api_version=v1" }]);
       await context.test("packed booking summaries preserve counts, unavailable states and response bounds", async () => {
         const before = handler.mock.callCount();
         const baseArgs = ["bookings", "upcoming", "--profile", testProfile(directory)];
