@@ -89,6 +89,31 @@ more fields than needed, combine currencies, or automatically follow a cursor.
 Provider-unavailable, unsupported, scope-denied, and stale-cursor responses are
 explicit outcomes, not empty success or instructions to bypass the API.
 
+## Operational Sales reports
+
+Check that the installed `bizyeet --help` lists `reports sales` before choosing
+this CLI workflow. Ask for the report period if the user did not provide one.
+
+```sh
+bizyeet reports sales --mode cohort --start-date 2026-10-01 --end-date 2026-10-31 --limit 25
+bizyeet reports sales --mode activity --start-date 2026-10-01 --end-date 2026-10-31 --limit 25
+```
+
+Use cohort for Services committed in the period. Its authorized financial
+totals describe the lifetime of those commitments. Use activity for payment
+events dated within the period. Preserve the tenant timezone returned by the
+server and report currency groups separately.
+
+Use a current report-admin profile with `reports.read` and `customers.read`.
+Payment rows and financial totals require `payments.read` and the live
+payments action. Keep scope-denied or provider-disabled outcomes visible to
+the user.
+
+Continue with the returned cursor only when the user wants another page.
+Keep the same filters and page size. Use `--export` for a complete bounded
+private export, with a ceiling of 1,000 rows and 1 MiB. Leave out both
+`--limit` and `--cursor` when exporting.
+
 ## Approval boundary
 
 The currently advertised read tools are safe to invoke within the user's stated
