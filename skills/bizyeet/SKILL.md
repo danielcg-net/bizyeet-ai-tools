@@ -71,9 +71,11 @@ select a tenant or provider.
 
 ## Read workflow
 
-1. Inspect the authenticated MCP tool list or run `bizyeet auth check`; treat
-   unsupported, permission-denied, unavailable-provider, and stale-cursor
-   responses as final state for that attempt.
+1. In the installed CLI, verify the profile with `bizyeet auth check` and
+   inspect the relevant `bizyeet --help` lines before making a business call.
+   For MCP, inspect the authenticated tool list. The server determines current
+   permissions and provider support. Stop on unsupported, permission-denied,
+   unavailable-provider, or stale-cursor responses.
 2. List at most the records needed, with an explicit limit, search, and field
    projection when supported. Treat IDs and cursors as opaque.
 3. Perform one exact read only after the user or returned list identifies its

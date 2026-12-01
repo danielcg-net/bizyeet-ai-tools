@@ -83,9 +83,12 @@ an explicit terminal workflow or its owner-protected `--export` output. Both
 surfaces use OAuth and canonical application contracts; neither may choose a
 CRM, payment, booking, mail, or WhatsApp provider.
 
-Start with capability discovery, then a bounded list, then one opaque-ID exact
-read. Do not treat a list total as a period metric, make up an ID/cursor, request
-more fields than needed, combine currencies, or automatically follow a cursor.
+Verify the CLI profile with `bizyeet auth check`, then check the relevant
+`bizyeet --help` lines for the installed command. For MCP, use the authenticated
+tool list. Follow discovery with a bounded list and one opaque-ID exact read.
+Use the returned IDs and cursors unchanged. Keep currencies separate, request
+only needed fields, and follow a cursor only when the user asks for another page.
+Use the corresponding period report when the user asks for a period metric.
 Provider-unavailable, unsupported, scope-denied, and stale-cursor responses are
 explicit outcomes, not empty success or instructions to bypass the API.
 
