@@ -11,7 +11,7 @@ const codes = new Set([
   "not_found", "conflict", "idempotency_conflict", "preview_expired", "approval_required",
   "invalid_cursor", "rate_limited", "internal_error", "provider_unavailable", "request_unavailable",
   "invalid_response", "unsupported_operation", "execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded",
-  "crm_disabled",
+  "crm_disabled", "cursor_stale", "export_unavailable",
 ]);
 const aliases: Readonly<Record<string, string>> = Object.freeze({
   crm_operation_unsupported: "unsupported_operation",
@@ -68,7 +68,7 @@ export const agentFailureExitCode = (failure: AgentFailure): number => {
   if (["authentication_required", "authorization_required"].includes(failure.code) || failure.status === 401) return 3;
   if (failure.code === "authorization_denied" || failure.status === 403) return 4;
   if (["approval_required", "preview_expired", "idempotency_conflict"].includes(failure.code)) return 5;
-  if (["not_found", "conflict"].includes(failure.code)) return 6;
+  if (["not_found", "conflict", "cursor_stale", "export_unavailable"].includes(failure.code)) return 6;
   if (["invalid_request", "invalid_cursor", "unsupported_operation"].includes(failure.code)) return 2;
   return failure.retryable ? 7 : 1;
 };
@@ -81,6 +81,8 @@ export const agentFailureMessage = (failure: AgentFailure): string => {
   if (["execution_ambiguous", "execution_in_progress"].includes(failure.code)) return "Read the outcome with the matching resource's status command: customers create status for a customer, leads create status for a lead, leads update status for a lead, customers update status for a customer, quotes create status for a created quote, quotes update status for a revised quote, quotes accept status for an acceptance, quotes decline status for a decline, services create status for a new service, or services update status for a revised service. Use the original preview ID and idempotency key. Do not retry with a new idempotency key or create a replacement write.";
   if (agentFailureExitCode(failure) === 3) return "Run auth login to reconnect this profile.";
   if (failure.code === "invalid_cursor") return "Start a fresh list request without the expired or incompatible cursor.";
+  if (failure.code === "cursor_stale") return "The report changed after the previous page. Start a fresh report without the stale cursor.";
+  if (failure.code === "export_unavailable") return "A complete export is unavailable for this report. Use the paginated read, or narrow the dates when the result exceeds the export limit.";
   if (failure.code === "authorization_denied") return "You do not have permission for this operation.";
   if (failure.code === "unsupported_operation") return "This operation is not supported by the configured service.";
   return failure.retryable ? "The service is temporarily unavailable. Retry later." : "The service could not complete this request.";

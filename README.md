@@ -467,6 +467,29 @@ fields require explicit `--fields`. The client strips unrequested row fields and
 never treats a provider error as an empty report. This source command is not a
 package release or evidence of a live tenant read.
 
+## Operational Sales reports
+
+Read Service commitments or event-dated payment activity with a report-admin
+profile that has `reports.read` and `customers.read`. Payment details and
+financial totals also require `payments.read` and the live payments action.
+
+```bash
+bizyeet reports sales --mode cohort --start-date 2026-10-01 --end-date 2026-10-31 --currency CAD
+bizyeet reports sales --mode activity --start-date 2026-10-01 --end-date 2026-10-31 --limit 25
+bizyeet reports sales --mode cohort --start-date 2026-10-01 --end-date 2026-10-31 --export
+```
+
+The cohort selects Services by their tenant-local commitment date and groups
+accepted subtotals by original currency. Authorized financial totals in a
+cohort cover the lifetime of those selected commitments. Activity uses each
+event's own date and groups amounts by event currency. Both modes return the
+server's exact UTC range boundaries and the tenant timezone.
+
+Pass `--cursor` with the same filters and page size to continue a report.
+`--export` requests the complete bounded report and saves a private JSON file.
+It supports up to 1,000 rows and 1 MiB and cannot be combined with `--cursor`
+or `--limit`. The output identifies Services and events with opaque IDs.
+
 ## Received-payment summaries
 
 Servers with the received-summary contract deployed support:
