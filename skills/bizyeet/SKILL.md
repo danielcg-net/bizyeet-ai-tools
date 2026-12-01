@@ -87,10 +87,11 @@ For one customer's business name, list only the ID, then request the canonical
 
 ```sh
 bizyeet customers list --limit 1 --fields id
-bizyeet customers get "$CUSTOMER_ID" --fields id,business
+bizyeet customers get --fields id,business -- "$CUSTOMER_ID"
 ```
 
-Set `CUSTOMER_ID` to the opaque ID returned by that list.
+Set `CUSTOMER_ID` from the exact selected row’s `id` in that list. Pass that
+value unchanged as a single argument.
 
 For an operational Sales report, use the installed CLI when `bizyeet --help`
 lists `reports sales`. A cohort selects Services by their tenant-local
