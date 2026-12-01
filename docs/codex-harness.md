@@ -83,9 +83,12 @@ an explicit terminal workflow or its owner-protected `--export` output. Both
 surfaces use OAuth and canonical application contracts; neither may choose a
 CRM, payment, booking, mail, or WhatsApp provider.
 
-Verify the CLI profile with `bizyeet auth check`, then check the relevant
-`bizyeet --help` lines for the installed command. For MCP, use the authenticated
-tool list. Follow discovery with a bounded list and one opaque-ID exact read.
+Verify the profile you intend to use with `bizyeet auth check --profile <name>`.
+Use `default` for the default profile and pass the same profile to subsequent
+CLI calls. Confirm that server verification matches the intended tenant and
+scope, then check `bizyeet --help` for the installed command. For MCP, confirm
+the command in the authenticated tool list. Follow discovery with a bounded
+list and one opaque-ID exact read.
 Use the returned IDs and cursors unchanged. Keep currencies separate, request
 only needed fields, and follow a cursor only when the user asks for another page.
 Use the corresponding period report when the user asks for a period metric.
