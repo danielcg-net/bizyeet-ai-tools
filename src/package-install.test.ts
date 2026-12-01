@@ -302,6 +302,62 @@ const serveSyntheticBookingSummary = (request: IncomingMessage, response: Server
     : { data: { ...data, provider_token: "private-booking-detail", booking_url: "https://private.example.test",
       ...(hours === 120 ? { oversized: "x".repeat(1_048_577) } : {}) }, meta: { contract_version: "v1", private_hint: "private-booking-detail" } }));
 };
+const depositTerms = { deposit_amount: "$25.50 CAD", due_at: "2099-01-01T00:00:00.000Z", due_text: "January 1",
+  memo: "Reviewed fixture deposit" };
+const depositKeys = { reconcile: "33333333-3333-4333-8333-333333333333", expired: "44444444-4444-4444-8444-444444444444",
+  unknown: "55555555-5555-4555-8555-555555555555", denied: "66666666-6666-4666-8666-666666666666" };
+const serveSyntheticDeposit = async (request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> => {
+  assert.equal(request.headers.authorization, "Bearer synthetic-access");
+  assert.equal(request.headers.cookie, undefined);
+  const send = (status: number, body: unknown): void => {
+    response.writeHead(status, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(body));
+  };
+  const meta = { contract_version: "v1", request_id: "synthetic-deposit", credentials: "synthetic-access" };
+  const outcome = (reconcile: boolean): unknown => ({ payment_created: reconcile ? null : true, audit_reference: previewId,
+    notification: { attempted: true, sent: true, reconciliation_required: reconcile, provider_response: "private-provider" },
+    approval_receipt: receipt });
+  if (url.pathname.endsWith("-status")) {
+    assert.equal(request.method, "GET");
+    const key = url.searchParams.get("idempotency_key");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { api_version: "v1", preview_id: previewId, idempotency_key: key });
+    const reconcile = key === depositKeys.reconcile;
+    const uncertain = key === depositKeys.unknown;
+    send(200, { data: { preview_id: previewId, state: reconcile || uncertain ? "ambiguous" : "succeeded", retry_mutation: false,
+      reconciliation_required: reconcile || uncertain, outcome: uncertain ? { status: 503, error: { code: "execution_ambiguous", details: receipt } }
+        : { status: reconcile ? 202 : 200, data: outcome(reconcile) } }, meta });
+    return;
+  }
+  assert.equal(request.method, "POST");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { api_version: "v1" });
+  const input: unknown = JSON.parse(await text(request));
+  if (url.pathname.endsWith("-preview")) {
+    assert.deepEqual(input, { resource_id: serviceId, ...depositTerms });
+    send(200, { data: { preview_id: previewId, request_hash: "d".repeat(43), expires_at: "2099-02-01T00:00:00.000Z",
+      confirmation_class: "externally_visible_send", operation: "service_deposit_request", resource_id: serviceId, resource_label: "Transfer",
+      proposed_changes: { serviceName: "Transfer", depositAmount: "25.50", currency: "CAD", depositDueAt: depositTerms.due_at,
+        depositDueText: depositTerms.due_text, depositMemo: depositTerms.memo, notification: "Send a deposit request.",
+        recipient: "private-recipient@example.invalid" }, side_effects: ["Send one request.", "Create one pending payment."],
+      warnings: ["Payment follows provider acceptance."], idempotency_key_format: "uuid", approval_path: `/dashboard/#/agent-approvals/${previewId}` }, meta });
+    return;
+  }
+  assert.ok(typeof input === "object" && input !== null && "idempotency_key" in input);
+  const key = input.idempotency_key;
+  assert.deepEqual(input, { preview_id: previewId, approval_receipt: receipt, idempotency_key: key });
+  assert.ok([executionKey, ...Object.values(depositKeys)].includes(String(key)));
+  if (key === depositKeys.unknown) {
+    response.destroy();
+    return;
+  }
+  if (key === depositKeys.expired || key === depositKeys.denied) {
+    send(key === depositKeys.expired ? 409 : 403, { error: { code: key === depositKeys.expired ? "approval_required" : "authorization_denied",
+      request_id: receipt, message: "private-provider", details: { credential: "synthetic-access" } } });
+    return;
+  }
+  const reconcile = key === depositKeys.reconcile;
+  send(reconcile ? 202 : 200, { data: outcome(reconcile), meta });
+};
+
 const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): void => {
   const origin = `https://${request.headers.host ?? "127.0.0.1"}`;
   const url = new URL(request.url ?? "/", origin);
@@ -333,6 +389,13 @@ const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): 
   }
   if (["/api/agent/quotes/decline-preview", "/api/agent/quotes/decline-execute"].includes(url.pathname)) {
     void serveSyntheticQuoteDecline(request, response, url.pathname.endsWith("decline-preview")).catch(() => {
+      response.writeHead(500, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
+    });
+    return;
+  }
+  if (/^\/api\/agent\/services\/deposit-(?:preview|execute|status)$/u.test(url.pathname)) {
+    void serveSyntheticDeposit(request, response, url).catch(() => {
       response.writeHead(500, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
     });
@@ -772,6 +835,55 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       assert.match(declineStatus, /"state":"succeeded"/u);
       assert.doesNotMatch(declinePreview + declineExecution + declineStatus,
         /private_cost|synthetic-access|synthetic-refresh|rrrrrrrr/u);
+      await context.test("packed service deposit keeps receipt private and reconciles the original key", async () => {
+        const before = handler.mock.callCount();
+        const args = (mode: string, id: string, options: readonly string[]): string[] =>
+          ["services", "deposit", mode, id, ...options, "--profile", testProfile(directory)];
+        const previewArgs = args("preview", serviceId, ["--input-stdin"]);
+        const apply = (key: string): string[] => args("execute", previewId, ["--idempotency-key", key, "--receipt-stdin"]);
+        const read = (key: string): string[] => args("status", previewId, ["--idempotency-key", key]);
+        const prepared = await runInstalled(previewArgs, directory, environment, JSON.stringify(depositTerms));
+        assert.match(prepared, /"depositAmount":"25\.50","currency":"CAD"/u);
+        assert.match(prepared, /"confirmation_class":"externally_visible_send"/u);
+        const sent = await runInstalled(apply(executionKey), directory, environment, receipt + "\n");
+        const replay = await runInstalled(apply(executionKey), directory, environment, receipt + "\n");
+        assert.equal(replay, sent);
+        const recorded = await runInstalled(read(executionKey), directory, environment);
+        assert.match(recorded, /"state":"succeeded","retry_mutation":false/u);
+        const accepted = await runInstalled(apply(depositKeys.reconcile), directory, environment, receipt + "\n");
+        const reconciling = await runInstalled(read(depositKeys.reconcile), directory, environment);
+        assert.match(accepted, /"payment_created":null/u);
+        assert.match(reconciling, /"state":"ambiguous","retry_mutation":false,"reconciliation_required":true/u);
+        const installed = join(directory, "node_modules", "@bizyeet", "cli", "dist", "src", "cli.js");
+        const rejected = [
+          [apply(depositKeys.denied), receipt + "\n", 4, "authorization_denied"],
+          [apply(depositKeys.expired), receipt + "\n", 5, "approval_required"],
+          [apply(depositKeys.unknown), receipt + "\n", 1, "execution_ambiguous"],
+          [previewArgs, JSON.stringify({ ...depositTerms, deposit_amount: "25.50 USD" }), 2, "invalid_request"],
+          [previewArgs, JSON.stringify({ ...depositTerms, memo: "x".repeat(17_000) }), 2, "invalid_request"],
+        ] as const;
+        await rejected.reduce(async (previous, [arguments_, input, code, errorCode]) => {
+          await previous;
+          const failed = await runResult(process.execPath, [installed, ...arguments_], directory, environment, input);
+          assert.equal(failed.code, code);
+          assert.equal(failed.output, "");
+          assert.equal((JSON.parse(failed.errors) as { error: { code: string } }).error.code, errorCode);
+          if (errorCode === "execution_ambiguous") assert.match(failed.errors, /services deposit status/u);
+          assert.doesNotMatch(failed.errors, /private-provider|synthetic-access|synthetic-refresh|rrrrrrrr/u);
+        }, Promise.resolve());
+        const unknown = await runInstalled(read(depositKeys.unknown), directory, environment);
+        assert.match(unknown, /"state":"ambiguous".*"status":503,"error":\{"code":"execution_ambiguous"\}/u);
+        assert.doesNotMatch(prepared + sent + accepted + reconciling + unknown, /private-|synthetic-access|synthetic-refresh|rrrrrrrr/u);
+        const calls = handler.mock.calls.slice(before).map(({ arguments: [call] }) => ({
+          method: call.method, path: new URL(call.url ?? "/", "https://localhost").pathname,
+        }));
+        assert.deepEqual(calls, [
+          { method: "POST", path: "/api/agent/services/deposit-preview" },
+          ...["POST", "POST", "GET", "POST", "GET", "POST", "POST", "POST", "GET"].map(method => ({
+            method, path: `/api/agent/services/deposit-${method === "GET" ? "status" : "execute"}`,
+          })),
+        ]);
+      });
       const servicePreview = await runInstalled(["services", "create", "preview", "--input-stdin", "--profile", testProfile(directory)],
         directory, environment, JSON.stringify(syntheticServiceProposal));
       const serviceExecution = await runInstalled(["services", "create", "execute", previewId, "--idempotency-key", executionKey,
