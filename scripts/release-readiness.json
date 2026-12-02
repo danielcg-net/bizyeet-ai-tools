@@ -2,8 +2,8 @@
   "schema_version": 1,
   "repository": "danielcg-net/bizyeet-ai-tools",
   "package": "@bizyeet/cli",
-  "version": "0.1.0-beta.1",
-  "tag": "cli-v0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
+  "tag": "cli-v0.1.0-beta.2",
   "workflow": "release-cli.yml",
   "environment": "npm-release",
   "maintainer": {

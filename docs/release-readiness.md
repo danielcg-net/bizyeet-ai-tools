@@ -1,10 +1,10 @@
 # CLI publisher setup and first publication evidence
 
 The [readiness record](../scripts/release-readiness.json) is a nonsecret
-maintainer attestation for `@bizyeet/cli@0.1.0-beta.1`. It now records the
-verified first trusted publication described below. It does not approve any
-future candidate. Actual source/run/tag/digest, fresh verification and the
-protected human gate remain required by [release guidance](release-verification.md).
+maintainer attestation for the current `@bizyeet/cli@0.1.0-beta.2` candidate.
+The publisher evidence records the verified first trusted publication of
+`0.1.0-beta.1`. Each candidate requires its own source, run, tag and digest
+verification and protected human approval under the [release guidance](release-verification.md).
 
 ## Approval and time provenance
 
