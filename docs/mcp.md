@@ -1,12 +1,9 @@
 # Codex MCP connection
 
-The CLI `0.1.0-beta.1` candidate metadata was prepared on 2026-10-26, when
-publication was pending. Verify the matching npm version and GitHub prerelease
-before installing; source metadata does not establish availability. The OAuth Streamable HTTP
-MCP endpoint at your approved tenant origin's `/mcp` is deployed independently
-from the private BizYeet backend. The npm package contains no standalone MCP
-server executable, and installing it neither deploys that endpoint nor enables
-a tenant. See [candidate compatibility](installation.md#candidate-support-boundary).
+The OAuth Streamable HTTP MCP endpoint at your approved tenant origin's
+`/mcp` is built and deployed independently of the CLI. See
+[CLI candidate compatibility](installation.md#candidate-support-boundary)
+for package installation and release verification.
 
 The shared business contract is API `v1`; the authenticated server's advertised
 tool/schema set, granted scopes and live permissions determine availability.

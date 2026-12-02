@@ -33,11 +33,9 @@ exist, and its CLI help is executed through offline npm exec before success. Tem
 installation files are removed; the verification bundle is retained.
 
 The manifest records the source revision and dirty state, lockfile digest,
-artifact digest, runtime, and completed smoke check. It is an **unsigned build
-manifest**, not an attestation or proof of release authorization. The
-`0.1.0-beta.1` candidate has publication metadata but remains unpublished until
-the protected publication gates actually succeed. This command never publishes, signs,
-uses tenant OAuth credentials, or exercises production business operations.
+artifact digest, runtime, and completed smoke check. The build manifest is
+unsigned. The protected publication workflow separately verifies authorization,
+provenance and publication for the exact candidate.
 
 The Release Verification workflow runs on GitHub-hosted Ubuntu, macOS and Windows
 with Node 24 and 26 for PRs, main pushes, manual runs and a weekly schedule. Every
@@ -107,7 +105,7 @@ It requires a non-development [SemVer](https://semver.org/) version (including
 prereleases, excluding build metadata), an exact matching tag string, consistent
 package/lockfile identities, explicit `private: false` and
 `publishConfig.access: public`, and one dated, substantive changelog entry.
-The proposed exact invocation is `npm run release:preflight -- --tag cli-v0.1.0-beta.1`.
+For this candidate, run `npm run release:preflight -- --tag cli-v0.1.0-beta.2`.
 Neither this command nor a passing unit fixture proves publication or that a Git tag
 exists, a release is approved, or the version is unused in the registry.
 
