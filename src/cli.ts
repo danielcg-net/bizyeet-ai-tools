@@ -21,6 +21,8 @@ import { previewServiceCreate, executeServiceCreate, serviceCreateStatus } from 
 import { previewServiceUpdate, executeServiceUpdate, serviceUpdateStatus } from "./agent-client.js";
 import { previewServiceTransition, executeServiceTransition, serviceTransitionStatus } from "./agent-client.js";
 import { previewServiceDelivery, executeServiceDelivery, serviceDeliveryStatus } from "./agent-client.js";
+import { previewServiceDeposit, executeServiceDeposit, serviceDepositStatus } from "./agent-client.js";
+import { validServiceDepositTerms } from "./service-deposit-response.js";
 import { readServiceHistory, readServicePayments } from "./agent-client.js";
 import { validServiceHistoryOptions } from "./service-history-contract.js";
 import { validServicePaymentOptions } from "./service-payment-contract.js";
@@ -129,6 +131,9 @@ type CliRuntime = Readonly<{
   previewServiceDelivery?: (input: Omit<Parameters<typeof previewServiceDelivery>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   executeServiceDelivery?: (input: Omit<Parameters<typeof executeServiceDelivery>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   serviceDeliveryStatus?: (input: Omit<Parameters<typeof serviceDeliveryStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  previewServiceDeposit?: (input: Omit<Parameters<typeof previewServiceDeposit>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  executeServiceDeposit?: (input: Omit<Parameters<typeof executeServiceDeposit>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  serviceDepositStatus?: (input: Omit<Parameters<typeof serviceDepositStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readChanges?: typeof readChanges;
   readQuoteProposal?: typeof readQuoteProposal;
   readRecordProposal?: typeof readRecordProposal;
@@ -219,6 +224,9 @@ const runtime: CliRuntime = {
   previewServiceDelivery: async (input) => previewServiceDelivery({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   executeServiceDelivery: async (input) => executeServiceDelivery({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   serviceDeliveryStatus: async (input) => serviceDeliveryStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  previewServiceDeposit: async (input) => previewServiceDeposit({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  executeServiceDeposit: async (input) => executeServiceDeposit({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  serviceDepositStatus: async (input) => serviceDepositStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   checkIdentity: async (input) => {
     const metadata = (): ReturnType<typeof discoverOAuth> => discoverOAuth(new URL(input.profile.issuer), fetch);
     return checkIdentity({ ...input, fetcher: fetch, metadata, now: Date.now });
@@ -303,6 +311,9 @@ const helpMessage = [
   "       bizyeet services deliver preview <service-id> [--profile <name>]",
   "       bizyeet services deliver execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
   "       bizyeet services deliver status <preview-id> --idempotency-key <uuid> [--profile <name>]",
+  "       bizyeet services deposit preview <service-id> --input-stdin [--profile <name>]",
+  "       bizyeet services deposit execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
+  "       bizyeet services deposit status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "Quote acceptance can create a service, promote a lead, and trigger configured email; only the signed-in dashboard can approve it.",
   "Quote decline changes only the quote lifecycle; it creates no service, payment, or customer communication and requires dashboard approval.",
   "Service creation may send configured email or a calendar invite; inspect the dashboard preview before approval.",
@@ -869,6 +880,7 @@ const crmRead = async (resource: "customers" | "leads" | "payments" | "services"
   if (resource === "quotes" && (command === "create" || command === "update" || command === "accept" || command === "decline")) return quoteWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "create" || command === "update")) return serviceWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "transition" || command === "deliver")) return serviceLifecycleWrite(command, options, dependencies, execution);
+  if (resource === "services" && command === "deposit") return serviceDepositWrite(options, dependencies, execution);
   try {
     if (beforeSeparator(options).filter((option) => option === "--export").length > 1) return invalidInput("Use --export only once.");
     const listOptions = command === "list" ? crmListOptions(resource, options) : undefined;
@@ -1135,6 +1147,45 @@ const serviceLifecycleWrite = async (action: "transition" | "deliver", args: rea
     if (!execution.readApprovalReceipt || !execute) throw new Error("Service lifecycle runtime unavailable");
     return resourceOutput(await execute({ ...session, approval: { preview_id: target.id,
       idempotency_key: key, approval_receipt: await execution.readApprovalReceipt(options.includes("--receipt-stdin")) } }));
+  } catch (error) { return requestFailure(error); }
+};
+
+const serviceDepositWrite = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const [mode, ...targetArgs] = args;
+  if (mode !== "preview" && mode !== "execute" && mode !== "status") return invalidInput("Use services deposit preview, execute, or status.");
+  const target = resourceTarget(targetArgs, mode === "preview" ? ["--profile"] : ["--profile", "--idempotency-key"],
+    mode === "preview" ? ["--input-stdin"] : mode === "execute" ? ["--receipt-stdin"] : []);
+  if (!target) return invalidInput("Service deposit commands require one service or preview ID and supported options.");
+  const { id, options } = target;
+  if (valuesFor(options, "--profile").length > 1) return invalidInput("Use --profile only once.");
+  const keys = valuesFor(options, "--idempotency-key");
+  const key = keys[0];
+  if (mode === "preview" && options.filter((value) => value === "--input-stdin").length !== 1) {
+    return invalidInput("Deposit preview requires piped JSON with --input-stdin.");
+  }
+  if (mode !== "preview" && (!isUuid(id) || keys.length !== 1 || !isUuid(key))) {
+    return invalidInput("Deposit execution and status require a preview UUID and one --idempotency-key UUID.");
+  }
+  if (options.filter((value) => value === "--receipt-stdin").length > 1) return invalidInput("Use --receipt-stdin only once.");
+  try {
+    const selected = await authenticatedProfile(options, dependencies);
+    if ("exitCode" in selected) return selected;
+    const session = { credentials: selected.credentials, profile: selected.profile,
+      persistCredentials: (credentials: import("./profile-store.js").StoredCredentials): Promise<void> => dependencies.saveCredentials(selected.name, credentials) };
+    if (mode === "preview") {
+      if (!execution.previewServiceDeposit || !execution.readChanges) throw new Error("Service deposit preview runtime unavailable");
+      const terms = await execution.readChanges();
+      if (!validServiceDepositTerms(terms)) return invalidInput("Deposit preview requires a valid exact CAD amount, due date, due text and memo.");
+      return resourceOutput(await execution.previewServiceDeposit({ ...session, proposal: { ...terms, resource_id: id } }));
+    }
+    const query = { preview_id: id, idempotency_key: key ?? "" };
+    if (mode === "status") {
+      if (!execution.serviceDepositStatus) throw new Error("Service deposit status runtime unavailable");
+      return resourceOutput(await execution.serviceDepositStatus({ ...session, query }));
+    }
+    if (!execution.executeServiceDeposit || !execution.readApprovalReceipt) throw new Error("Service deposit execution runtime unavailable");
+    return resourceOutput(await execution.executeServiceDeposit({ ...session, approval: { ...query,
+      approval_receipt: await execution.readApprovalReceipt(options.includes("--receipt-stdin")) } }));
   } catch (error) { return requestFailure(error); }
 };
 

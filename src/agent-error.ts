@@ -11,7 +11,7 @@ const codes = new Set([
   "not_found", "conflict", "idempotency_conflict", "preview_expired", "approval_required",
   "invalid_cursor", "rate_limited", "internal_error", "provider_unavailable", "request_unavailable",
   "invalid_response", "unsupported_operation", "execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded",
-  "crm_disabled", "cursor_stale", "export_unavailable",
+  "crm_disabled", "cursor_stale", "export_unavailable", "external_delivery_failed",
 ]);
 const aliases: Readonly<Record<string, string>> = Object.freeze({
   crm_operation_unsupported: "unsupported_operation",
@@ -54,7 +54,7 @@ export const agentFailure = (status: number, body: unknown): AgentFailure => {
   const code = canonicalErrorCode(error.code) ?? "internal_error";
   const requestId = correlationReference(error.request_id);
   return Object.freeze({ kind: "agent_failure", code, status, requestId,
-    retryable: ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled"].includes(code) ? false
+    retryable: ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled", "external_delivery_failed"].includes(code) ? false
       : typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500 });
 };
 
@@ -78,12 +78,13 @@ export const agentFailureMessage = (failure: AgentFailure): string => {
   if (failure.code === "catalog_provider_limit_exceeded") return "The catalog exceeds the server's bounded read capacity. Ask your tenant administrator for help; changing the page size or signing in again will not fix this limit.";
   if (failure.code === "crm_disabled") return "CRM is disabled for this tenant. Ask your tenant administrator to review the CRM provider setting.";
   if (failure.code === "customer_provider_not_configured") return "Ask your tenant administrator to configure the customer provider in BizYeet settings, then retry. Signing in again will not fix provider configuration.";
-  if (["execution_ambiguous", "execution_in_progress"].includes(failure.code)) return "Read the outcome with the matching resource's status command: customers create status for a customer, leads create status for a lead, leads update status for a lead, customers update status for a customer, quotes create status for a created quote, quotes update status for a revised quote, quotes accept status for an acceptance, quotes decline status for a decline, services create status for a new service, or services update status for a revised service. Use the original preview ID and idempotency key. Do not retry with a new idempotency key or create a replacement write.";
+  if (["execution_ambiguous", "execution_in_progress"].includes(failure.code)) return "Read the outcome with the matching resource's status command: customers create status for a customer, leads create status for a lead, leads update status for a lead, customers update status for a customer, quotes create status for a created quote, quotes update status for a revised quote, quotes accept status for an acceptance, quotes decline status for a decline, services create status for a new service, services update status for a revised service, or services deposit status for a deposit request. Use the original preview ID and idempotency key. Do not retry with a new idempotency key or create a replacement write.";
   if (agentFailureExitCode(failure) === 3) return "Run auth login to reconnect this profile.";
   if (failure.code === "invalid_cursor") return "Start a fresh list request without the expired or incompatible cursor.";
   if (failure.code === "cursor_stale") return "The report changed after the previous page. Start a fresh report without the stale cursor.";
   if (failure.code === "export_unavailable") return "A complete export is unavailable for this report. Use the paginated read, or narrow the dates when the result exceeds the export limit.";
   if (failure.code === "authorization_denied") return "You do not have permission for this operation.";
   if (failure.code === "unsupported_operation") return "This operation is not supported by the configured service.";
+  if (failure.code === "external_delivery_failed") return "The service could not send the deposit request.";
   return failure.retryable ? "The service is temporarily unavailable. Retry later." : "The service could not complete this request.";
 };
