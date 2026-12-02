@@ -22,6 +22,7 @@ import { validServiceHistoryOptions, type ServiceHistoryOptions } from "./servic
 import { validServicePaymentOptions, type ServicePaymentOptions } from "./service-payment-contract.js";
 import { validQuoteReadFields } from "./quote-read-contract.js";
 import { validCatalogReadFields } from "./catalog-read-contract.js";
+import type { ServiceDepositPreview } from "./service-deposit-response.js";
 
 export type CustomerListOptions = Readonly<{
   cursor?: string;
@@ -521,3 +522,15 @@ export const executeServiceDelivery = (input: WriteSession & Readonly<{ approval
 /** Reconcile delivery through the stored read-only status endpoint. */
 export const serviceDeliveryStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
   invoke({ ...input, operation: (client) => client.serviceDeliveryStatus(input.query) });
+
+/** Prepare an exact deposit preview without repeating the write request. */
+export const previewServiceDeposit = (input: WriteSession & Readonly<{ proposal: ServiceDepositPreview }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.previewServiceDeposit(input.proposal) });
+
+/** Submit one trusted receipt for the approved deposit, with no automatic POST retry. */
+export const executeServiceDeposit = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.executeServiceDeposit(input.approval) });
+
+/** Reconcile a deposit through the read-only journal endpoint. */
+export const serviceDepositStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
+  invoke({ ...input, operation: (client) => client.serviceDepositStatus(input.query) });
