@@ -13,6 +13,7 @@ import { previewLeadUpdate, executeLeadUpdate, leadUpdateStatus } from "./agent-
 import { previewCustomerCreate, executeCustomerCreate, customerCreateStatus,
   previewLeadCreate, executeLeadCreate, leadCreateStatus } from "./agent-client.js";
 import { previewLeadPromotion, executeLeadPromotion, leadPromotionStatus } from "./agent-client.js";
+import { previewPaymentReceived, executePaymentReceived, paymentReceivedStatus } from "./agent-client.js";
 import { previewQuoteCreate, executeQuoteCreate, quoteCreateStatus,
   previewQuoteUpdate, executeQuoteUpdate, quoteUpdateStatus } from "./agent-client.js";
 import { previewQuoteAccept, executeQuoteAccept, quoteAcceptStatus } from "./agent-client.js";
@@ -29,6 +30,7 @@ import { validServicePaymentOptions } from "./service-payment-contract.js";
 import { readCommunications } from "./agent-client.js";
 import { validCommunicationOptions, validCommunicationResource, type CommunicationResource } from "./communication-contract.js";
 import { validPaymentQuery } from "./payment-contract.js";
+import { validReceivedPaymentId } from "./payment-received-response.js";
 import { getExpense, listExpenses } from "./agent-client.js";
 import { validExpenseListOptions } from "./expense-contract.js";
 import { getExpenseSchedule, listExpenseSchedules } from "./agent-client.js";
@@ -91,6 +93,9 @@ type CliRuntime = Readonly<{
   receivedPaymentSummary?: (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   getPayment?: (input: Omit<Parameters<typeof getAgentPayment>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   listPayments?: (input: Omit<Parameters<typeof listAgentPayments>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  previewPaymentReceived?: (input: Omit<Parameters<typeof previewPaymentReceived>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  executePaymentReceived?: (input: Omit<Parameters<typeof executePaymentReceived>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  paymentReceivedStatus?: (input: Omit<Parameters<typeof paymentReceivedStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   exportReadResponse?: typeof exportReadResponse;
   previewCustomerUpdate?: (input: Omit<Parameters<typeof previewCustomerUpdate>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   executeCustomerUpdate?: (input: Omit<Parameters<typeof executeCustomerUpdate>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -178,6 +183,9 @@ const runtime: CliRuntime = {
   receivedPaymentSummary: async (input) => receivedPaymentSummary({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getPayment: async (input) => getAgentPayment({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listPayments: async (input) => listAgentPayments({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  previewPaymentReceived: async (input) => previewPaymentReceived({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  executePaymentReceived: async (input) => executePaymentReceived({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  paymentReceivedStatus: async (input) => paymentReceivedStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getLead: async (input) => getAgentLead({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listLeads: async (input) => listAgentLeads({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readChanges,
@@ -264,6 +272,9 @@ const helpMessage = [
   "       bizyeet catalog get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
   "       bizyeet payments list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--status <sent|received>] [--date-field <field>] [--start <UTC>] [--end <UTC>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet payments get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
+  "       bizyeet payments mark-received preview <opaque-payment-id> [--profile <name>]",
+  "       bizyeet payments mark-received execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
+  "       bizyeet payments mark-received status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "       bizyeet expenses list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--status <due|paid|skipped>] [--category <name>] [--currency <ISO>] [--start <YYYY-MM-DD>] [--end <YYYY-MM-DD>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet expenses get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
   "       bizyeet expenses schedules list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--category <name>] [--currency <ISO>] [--frequency <daily|weekly|monthly|quarterly|yearly>] [--active <0|1>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
@@ -876,6 +887,7 @@ const crmRead = async (resource: "customers" | "leads" | "payments" | "services"
   const [command, ...options] = args;
   if ((resource === "customers" || resource === "leads") && command === "create") return recordCreate(resource, options, dependencies, execution);
   if (resource === "leads" && command === "promote") return leadPromotion(options, dependencies, execution);
+  if (resource === "payments" && command === "mark-received") return markPaymentReceived(options, dependencies, execution);
   if ((resource === "customers" || resource === "leads") && command === "update") return recordUpdate(resource, options, dependencies, execution);
   if (resource === "quotes" && (command === "create" || command === "update" || command === "accept" || command === "decline")) return quoteWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "create" || command === "update")) return serviceWrite(command, options, dependencies, execution);
@@ -970,6 +982,39 @@ const leadPromotion = async (args: readonly string[], dependencies: CliStorage, 
     if (!execution.readApprovalReceipt || !execution.executeLeadPromotion) throw new Error("Promotion runtime unavailable");
     return resourceOutput(await execution.executeLeadPromotion({ ...session, approval: { preview_id: target.id, idempotency_key: key,
       approval_receipt: await execution.readApprovalReceipt(target.options.includes("--receipt-stdin")) } }));
+  } catch (error) { return requestFailure(error); }
+};
+
+const markPaymentReceived = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const [mode, ...targetArgs] = args;
+  if (mode !== "preview" && mode !== "execute" && mode !== "status") return invalidInput("Use payments mark-received preview, execute, or status.");
+  const preview = mode === "preview";
+  const target = resourceTarget(targetArgs, preview ? ["--profile"] : ["--profile", "--idempotency-key"],
+    mode === "execute" ? ["--receipt-stdin"] : []);
+  if (!target || target.options.filter(option => option === "--receipt-stdin").length > 1) {
+    return invalidInput("Use one opaque payment or preview ID and the documented options.");
+  }
+  try {
+    const key = preview ? "" : oneOption(target.options, "--idempotency-key", "");
+    if (preview ? !validReceivedPaymentId(target.id) : !isUuid(target.id) || !isUuid(key)) {
+      return invalidInput("Use a payment handle for preview and the original preview UUID and idempotency UUID for execution or status.");
+    }
+    const selected = await authenticatedProfile(target.options, dependencies);
+    if ("exitCode" in selected) return selected;
+    const session = { credentials: selected.credentials, profile: selected.profile,
+      persistCredentials: (credentials: import("./profile-store.js").StoredCredentials): Promise<void> => dependencies.saveCredentials(selected.name, credentials) };
+    if (preview) {
+      if (!execution.previewPaymentReceived) return unsupportedCommand("payments mark-received preview");
+      return resourceOutput(await execution.previewPaymentReceived({ ...session, proposal: { payment_id: target.id } }));
+    }
+    const identity = { preview_id: target.id, idempotency_key: key };
+    if (mode === "status") {
+      if (!execution.paymentReceivedStatus) return unsupportedCommand("payments mark-received status");
+      return resourceOutput(await execution.paymentReceivedStatus({ ...session, query: identity }));
+    }
+    if (!execution.readApprovalReceipt || !execution.executePaymentReceived) return unsupportedCommand("payments mark-received execute");
+    const approval_receipt = await execution.readApprovalReceipt(target.options.includes("--receipt-stdin"));
+    return resourceOutput(await execution.executePaymentReceived({ ...session, approval: { ...identity, approval_receipt } }));
   } catch (error) { return requestFailure(error); }
 };
 
