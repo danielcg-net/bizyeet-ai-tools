@@ -16,7 +16,8 @@ jobs:
     name: DeepSeek machine review
     # Ordinary pull_request runs from external forks never receive secrets. Skip
     # them entirely; a maintainer must review those contributions manually.
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    # Dependabot has a separate secret context without the provider token.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

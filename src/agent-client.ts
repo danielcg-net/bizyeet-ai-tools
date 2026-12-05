@@ -4,8 +4,9 @@ import { isUncertainCredentialPersistence, uncertainCredentialPersistenceError }
 import { validOAuthScope } from "./oauth-scope.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
 import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
+import { validOperatingExpenseReportOptions, type OperatingExpenseReportOptions } from "./operating-expense-report.js";
 import type { Profile, StoredCredentials } from "./profile-store.js";
-import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
+import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type PaymentReceivedPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
 import { agentFailure } from "./agent-error.js";
 import { AUTH_RESPONSE_BYTES, readBoundedJson } from "./bounded-json.js";
 import { CRM_SEARCH_LIMIT_MESSAGE, validCrmSearch, validSalesSearch } from "./search-contract.js";
@@ -220,6 +221,12 @@ export const readSalesReport = async (input: Omit<Parameters<typeof receivedPaym
   return invoke({ ...input, operation: (client) => client.salesReport(input.options) });
 };
 
+/** Read recorded operating expenses and comparable net margins through canonical OAuth. */
+export const readOperatingExpenseReport = async (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "options"> & Readonly<{ options: OperatingExpenseReportOptions }>): Promise<AgentResult> => {
+  if (!validOperatingExpenseReportOptions(input.options)) throw new Error("Operating expense report options are invalid.");
+  return invoke({ ...input, operation: (client) => client.operatingExpenseReport(input.options) });
+};
+
 /** Lists at most 100 contract-defined customer records without accepting arbitrary paths or query keys. */
 export const listCustomers = async (input: Readonly<{
   credentials: StoredCredentials;
@@ -431,6 +438,18 @@ export const executeLeadPromotion = (input: WriteSession & Readonly<{ approval: 
 /** Reconcile the original promotion outcome without retrying its business effect. */
 export const leadPromotionStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
   invoke({ ...input, operation: (client) => client.leadPromotionStatus(input.query) });
+
+/** Request one exact payment receipt proposal and its canonical tax and communication effects. */
+export const previewPaymentReceived = (input: WriteSession & Readonly<{ proposal: PaymentReceivedPreview }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.previewPaymentReceived(input.proposal) });
+
+/** Submit one approved receipt transition with its original idempotency key. */
+export const executePaymentReceived = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.executePaymentReceived(input.approval) });
+
+/** Reconcile the exact original payment and send outcomes through a read-only API. */
+export const paymentReceivedStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
+  invoke({ ...input, operation: (client) => client.paymentReceivedStatus(input.query) });
 
 /** Preview one draft quote without replaying the mutation POST. */
 export const previewQuoteCreate = (input: WriteSession & Readonly<{ proposal: QuoteCreatePreview }>): Promise<AgentResult> =>

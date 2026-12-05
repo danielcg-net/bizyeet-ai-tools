@@ -248,6 +248,33 @@ const serveSyntheticPromotion = async (request: IncomingMessage, response: Serve
   // A synthetic recorded result validates CLI replay transport, not backend atomicity.
   send(201, { data: promotionOutcome, meta });
 };
+const receivedPaymentId = `pay1.${"a".repeat(64)}.${encodeURIComponent("€".repeat(50))}`;
+const receivedPaymentBinding = "b".repeat(64);
+const receivedPaymentTime = "2026-11-15T00:00:00.000Z";
+const receivedPaymentCore = { version: 1, payment_id: receivedPaymentId, preview_id: previewId, source_version: receivedPaymentBinding };
+const receivedPaymentOutcome = { ...receivedPaymentCore, operation_id: previewId, received_at: receivedPaymentTime, financial_state: "received",
+  tax_state: "finalized", communications: { receipt: { state: "accepted" }, review_request: { state: "suppressed" } } };
+const serveSyntheticReceivedPayment = async (request: IncomingMessage, response: ServerResponse, mode: string): Promise<void> => {
+  assert.equal(request.headers.authorization, "Bearer synthetic-access");
+  const search = Object.fromEntries(new URL(request.url ?? "/", "https://localhost").searchParams);
+  if (mode === "status") {
+    assert.equal(request.method, "GET");
+    assert.deepEqual(search, { api_version: "v1", preview_id: previewId, idempotency_key: executionKey });
+  } else {
+    assert.equal(request.method, "POST");
+    assert.deepEqual(search, { api_version: "v1" });
+    assert.deepEqual(JSON.parse(await text(request)) as unknown, mode === "preview" ? { payment_id: receivedPaymentId }
+      : { preview_id: previewId, idempotency_key: executionKey, approval_receipt: receipt });
+  }
+  const data = mode === "preview" ? { ...receivedPaymentCore, eligibility: "eligible", expires_at: "2099-01-01T00:00:00.000Z",
+    status_before: "sent", status_after: "received", received_at: receivedPaymentTime, time_zone: "America/Edmonton",
+    money: { currency: "CAD", scale: 2, subtotal_minor: 8000, tax_total_minor: 400, total_minor: 8400 },
+    tax: { mode: "automatic", effective_date: "2026-11-14", snapshot_state: "frozen", effect: "finalize" },
+    communications: { receipt: { disposition: "eligible", recipient_binding: receivedPaymentBinding, content_binding: receivedPaymentBinding },
+      review_request: { disposition: "suppressed" } } } : receivedPaymentOutcome;
+  response.writeHead(200, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ data, meta: { contract_version: "v1", request_id: "synthetic-payment-operation" } }));
+};
 const syntheticQuoteAcceptance = { quote: { id: quoteId, title: "Transfer", status: "accepted", private_cost: "hidden" },
   service: { id: serviceId, name: "Transfer", status: "scheduled", private_cost: "hidden" },
   already_accepted: false, notification: { attempted: true, sent: false, reconciliation_required: false }, audit_reference: previewId };
@@ -408,6 +435,14 @@ const serveSyntheticDeposit = async (request: IncomingMessage, response: ServerR
 const serveSyntheticApi = (request: IncomingMessage, response: ServerResponse): void => {
   const origin = `https://${request.headers.host ?? "127.0.0.1"}`;
   const url = new URL(request.url ?? "/", origin);
+  const paymentMark = /^\/api\/agent\/payments\/mark-received-(preview|execute|status)$/u.exec(url.pathname);
+  if (paymentMark) {
+    void serveSyntheticReceivedPayment(request, response, paymentMark[1] ?? "").catch(() => {
+      response.writeHead(500, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "synthetic_contract_mismatch" } }));
+    });
+    return;
+  }
   if (/^\/api\/agent\/leads\/promotion-(preview|execute|status)$/u.test(url.pathname)) {
     void serveSyntheticPromotion(request, response).catch(() => {
       response.writeHead(500, { "Content-Type": "application/json" });
@@ -852,6 +887,16 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       const status = await runInstalled(["customers", "update", "status", previewId, "--idempotency-key", executionKey, "--profile", testProfile(directory)], directory, environment);
       const leadPreview = await runInstalled(["leads", "update", "preview", "--input-stdin", "--profile", testProfile(directory), "--", opaqueId], directory, environment, JSON.stringify({ business: "Proposed" }));
       const leadExecution = await runInstalled(["leads", "update", "execute", previewId, "--idempotency-key", executionKey, "--receipt-stdin", "--profile", testProfile(directory)], directory, environment, `${receipt}\n`);
+      const receivedPaymentPreview = await runInstalled(["payments", "mark-received", "preview", receivedPaymentId, "--profile", testProfile(directory)], directory, environment);
+      const receivedPaymentExecution = await runInstalled(["payments", "mark-received", "execute", previewId, "--idempotency-key", executionKey,
+        "--receipt-stdin", "--profile", testProfile(directory)], directory, environment, `${receipt}\n`);
+      const receivedPaymentStatus = await runInstalled(["payments", "mark-received", "status", previewId, "--idempotency-key", executionKey,
+        "--profile", testProfile(directory)], directory, environment);
+      assert.match(receivedPaymentPreview, /"total_minor":8400/u);
+      assert.match(receivedPaymentExecution, /"financial_state":"received"/u);
+      assert.deepEqual((JSON.parse(receivedPaymentExecution) as { data: unknown }).data,
+        (JSON.parse(receivedPaymentStatus) as { data: unknown }).data);
+      assert.doesNotMatch(receivedPaymentPreview + receivedPaymentExecution + receivedPaymentStatus, /synthetic-access|synthetic-refresh|rrrrrrrr/u);
       const leadStatus = await runInstalled(["leads", "update", "status", previewId, "--idempotency-key", executionKey, "--profile", testProfile(directory)], directory, environment);
       const quotePreview = await runInstalled(["quotes", "update", "preview", quoteId, "--input-stdin", "--profile", testProfile(directory)], directory, environment, JSON.stringify(quoteRevision));
       const quoteExecution = await runInstalled(["quotes", "update", "execute", previewId, "--idempotency-key", executionKey, "--receipt-stdin", "--profile", testProfile(directory)], directory, environment, `${receipt}\n`);
@@ -1064,6 +1109,9 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
       const serviceUpdates = handler.mock.calls.map((call) => call.arguments[0])
         .filter((request) => request.url?.startsWith("/api/agent/services/update-"));
       assert.deepEqual(serviceUpdates.map((request) => request.method), ["POST", "POST", "GET"]);
+      const receivedRequests = handler.mock.calls.map((call) => call.arguments[0])
+        .filter(request => request.url?.startsWith("/api/agent/payments/mark-received-"));
+      assert.deepEqual(receivedRequests.map(request => request.method), ["POST", "POST", "GET"]);
       assert.ok(handler.mock.calls.map((call) => new URL(call.arguments[0].url ?? "/", "https://localhost"))
         .filter((url) => url.pathname === `/api/agent/customers/${encodeURIComponent(opaqueId)}`)
         .every((url) => url.searchParams.get("fields") === "id"));

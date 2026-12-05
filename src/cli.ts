@@ -13,6 +13,7 @@ import { previewLeadUpdate, executeLeadUpdate, leadUpdateStatus } from "./agent-
 import { previewCustomerCreate, executeCustomerCreate, customerCreateStatus,
   previewLeadCreate, executeLeadCreate, leadCreateStatus } from "./agent-client.js";
 import { previewLeadPromotion, executeLeadPromotion, leadPromotionStatus } from "./agent-client.js";
+import { previewPaymentReceived, executePaymentReceived, paymentReceivedStatus } from "./agent-client.js";
 import { previewQuoteCreate, executeQuoteCreate, quoteCreateStatus,
   previewQuoteUpdate, executeQuoteUpdate, quoteUpdateStatus } from "./agent-client.js";
 import { previewQuoteAccept, executeQuoteAccept, quoteAcceptStatus } from "./agent-client.js";
@@ -29,6 +30,7 @@ import { validServicePaymentOptions } from "./service-payment-contract.js";
 import { readCommunications } from "./agent-client.js";
 import { validCommunicationOptions, validCommunicationResource, type CommunicationResource } from "./communication-contract.js";
 import { validPaymentQuery } from "./payment-contract.js";
+import { validReceivedPaymentId } from "./payment-received-response.js";
 import { getExpense, listExpenses, writeExpense } from "./agent-client.js";
 import { validExpenseWriteFields, type ExpenseWriteInvocation, type ExpenseWriteOperation } from "./expense-write-response.js";
 import { validExpenseListOptions } from "./expense-contract.js";
@@ -43,9 +45,10 @@ import { receivedPaymentSummary } from "./agent-client.js";
 import { validPaymentSummaryOptions } from "./payment-summary-contract.js";
 import { readTaxReport } from "./agent-client.js";
 import { validTaxReportOptions, type TaxReportOptions } from "./tax-report-contract.js";
-import { readMarginReport, readSalesReport } from "./agent-client.js";
+import { readMarginReport, readSalesReport, readOperatingExpenseReport } from "./agent-client.js";
 import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
+import { validOperatingExpenseReportOptions, type OperatingExpenseReportOptions } from "./operating-expense-report.js";
 import { validBookingSummaryOptions } from "./booking-contract.js";
 import { getQuote, listQuotes, getService, listServices, getCatalogItem, listCatalog } from "./agent-client.js";
 import { validCatalogReadFields } from "./catalog-read-contract.js";
@@ -85,6 +88,7 @@ type CliRuntime = Readonly<{
   readTaxReport?: (input: Omit<Parameters<typeof readTaxReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readMarginReport?: (input: Omit<Parameters<typeof readMarginReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readSalesReport?: (input: Omit<Parameters<typeof readSalesReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  readOperatingExpenseReport?: (input: Omit<Parameters<typeof readOperatingExpenseReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   writeExpense?: (input: Omit<Parameters<typeof writeExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readExpenseProposal?: typeof readExpenseProposal;
   getExpense?: (input: Omit<Parameters<typeof getExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -94,6 +98,9 @@ type CliRuntime = Readonly<{
   receivedPaymentSummary?: (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   getPayment?: (input: Omit<Parameters<typeof getAgentPayment>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   listPayments?: (input: Omit<Parameters<typeof listAgentPayments>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  previewPaymentReceived?: (input: Omit<Parameters<typeof previewPaymentReceived>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  executePaymentReceived?: (input: Omit<Parameters<typeof executePaymentReceived>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  paymentReceivedStatus?: (input: Omit<Parameters<typeof paymentReceivedStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   exportReadResponse?: typeof exportReadResponse;
   previewCustomerUpdate?: (input: Omit<Parameters<typeof previewCustomerUpdate>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   executeCustomerUpdate?: (input: Omit<Parameters<typeof executeCustomerUpdate>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -174,6 +181,7 @@ const runtime: CliRuntime = {
   readTaxReport: async (input) => readTaxReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readMarginReport: async (input) => readMarginReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readSalesReport: async (input) => readSalesReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  readOperatingExpenseReport: async (input) => readOperatingExpenseReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   writeExpense: async (input) => writeExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readExpenseProposal,
   getExpense: async (input) => getExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
@@ -183,6 +191,9 @@ const runtime: CliRuntime = {
   receivedPaymentSummary: async (input) => receivedPaymentSummary({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getPayment: async (input) => getAgentPayment({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listPayments: async (input) => listAgentPayments({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  previewPaymentReceived: async (input) => previewPaymentReceived({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  executePaymentReceived: async (input) => executePaymentReceived({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  paymentReceivedStatus: async (input) => paymentReceivedStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getLead: async (input) => getAgentLead({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listLeads: async (input) => listAgentLeads({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readChanges,
@@ -269,6 +280,9 @@ const helpMessage = [
   "       bizyeet catalog get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
   "       bizyeet payments list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--status <sent|received>] [--date-field <field>] [--start <UTC>] [--end <UTC>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet payments get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
+  "       bizyeet payments mark-received preview <opaque-payment-id> [--profile <name>]",
+  "       bizyeet payments mark-received execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
+  "       bizyeet payments mark-received status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "       bizyeet expenses list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--status <due|paid|skipped>] [--category <name>] [--currency <ISO>] [--start <YYYY-MM-DD>] [--end <YYYY-MM-DD>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet expenses get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
   "       bizyeet expenses create preview --input-stdin [--profile <name>]",
@@ -334,6 +348,7 @@ const helpMessage = [
   "       bizyeet reports taxes [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--authority <code>] [--province <code>] [--currency <code>] [--entry-type <collected|reversal|adjustment>] [--page <number>] [--limit <1-100>] [--fields <csv>] [--profile <name>] [--export]",
   "       bizyeet reports margin [--kind <completed_services|active_services|sent_quotes>] [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--page <number>] [--limit <1-50>] [--fields <csv>] [--profile <name>] [--export]",
   "       bizyeet reports sales [--mode <cohort|activity>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--currency <ISO>] [--dir <asc|desc>] [--limit <1-100>] [--cursor <opaque>] [--profile <name>] [--export]",
+  "       bizyeet reports operating-expenses [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--currency <code>] [--category <code>] [--page <number>] [--limit <1-100>] [--view <margin|expenses_only>] [--profile <name>] [--export]",
   "Tax reports require reports.read and tenant-admin access. Month is month-to-date; totals remain in separate currencies and are not filing-ready.",
   "Margin reports require reports.read and tenant-admin access. Missing costs are not zero; totals remain in separate currencies.",
   "       bizyeet --version",
@@ -630,7 +645,8 @@ const crmListOptions = (resource: "customers" | "leads" | "payments" | "services
 const beforeSeparator = (args: readonly string[]): readonly string[] =>
   args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
 
-const resourceTarget = (args: readonly string[], valueOptions: readonly string[], flags: readonly string[] = []): Readonly<{ id: string; options: readonly string[] }> | undefined => {
+const resourceTarget = (args: readonly string[], valueOptions: readonly string[], flags: readonly string[] = [],
+  validateId: (value: string) => boolean = validResourceId): Readonly<{ id: string; options: readonly string[] }> | undefined => {
   const separator = args.indexOf("--");
   const positional = separator < 0
     ? args.findIndex((argument, index) => !argument.startsWith("--") && !valueOptions.includes(args[index - 1] ?? ""))
@@ -638,7 +654,7 @@ const resourceTarget = (args: readonly string[], valueOptions: readonly string[]
   const id = args[positional];
   const options = separator < 0 ? args.filter((_argument, index) => index !== positional) : args.slice(0, separator);
   if (id === undefined || (separator >= 0 && positional !== args.length - 1)
-    || !validResourceId(id) || !hasOnlyOptions(options, valueOptions, flags)) return undefined;
+    || !validateId(id) || !hasOnlyOptions(options, valueOptions, flags)) return undefined;
   return { id, options };
 };
 
@@ -917,10 +933,39 @@ const salesRead = async (args: readonly string[], dependencies: CliStorage, exec
   } catch (error) { return requestFailure(error); }
 };
 
+const operatingExpenseReadOptions = (args: readonly string[]): OperatingExpenseReportOptions | undefined => {
+  const mapping = { "--range": "range", "--start-date": "start_date", "--end-date": "end_date",
+    "--currency": "currency", "--category": "category", "--page": "page", "--limit": "page_size", "--view": "view" };
+  try {
+    if (!hasOnlyOptions(args, [...Object.keys(mapping), "--profile"], ["--export"])
+      || args.filter((arg) => arg === "--export").length > 1) return undefined;
+    const options = Object.fromEntries(Object.entries(mapping).flatMap(([flag, key]): readonly (readonly [string, unknown])[] => {
+      const value = oneOption(args, flag);
+      if (!value) return [];
+      return [[key, key === "page" || key === "page_size" ? (/^[1-9]\d*$/u.test(value) ? Number(value) : null) : value]];
+    }));
+    return validOperatingExpenseReportOptions(options) ? options : undefined;
+  } catch { return undefined; }
+};
+
+const operatingExpenseRead = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const options = operatingExpenseReadOptions(args);
+  if (!options) return invalidInput("Operating expense report options are invalid.");
+  try {
+    const authenticated = await authenticatedProfile(args, dependencies);
+    if ("exitCode" in authenticated) return authenticated;
+    if (!execution.readOperatingExpenseReport) return unsupportedCommand("reports operating-expenses");
+    const persistCredentials: PersistCredentials = (credentials) => dependencies.saveCredentials(authenticated.name, credentials);
+    return await readOutput(await execution.readOperatingExpenseReport({ credentials: authenticated.credentials, profile: authenticated.profile,
+      options, persistCredentials }), args.includes("--export"), execution);
+  } catch (error) { return requestFailure(error); }
+};
+
 const crmRead = async (resource: "customers" | "leads" | "payments" | "services" | "quotes" | "catalog", args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
   const [command, ...options] = args;
   if ((resource === "customers" || resource === "leads") && command === "create") return recordCreate(resource, options, dependencies, execution);
   if (resource === "leads" && command === "promote") return leadPromotion(options, dependencies, execution);
+  if (resource === "payments" && command === "mark-received") return markPaymentReceived(options, dependencies, execution);
   if ((resource === "customers" || resource === "leads") && command === "update") return recordUpdate(resource, options, dependencies, execution);
   if (resource === "quotes" && (command === "create" || command === "update" || command === "accept" || command === "decline")) return quoteWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "create" || command === "update")) return serviceWrite(command, options, dependencies, execution);
@@ -1015,6 +1060,39 @@ const leadPromotion = async (args: readonly string[], dependencies: CliStorage, 
     if (!execution.readApprovalReceipt || !execution.executeLeadPromotion) throw new Error("Promotion runtime unavailable");
     return resourceOutput(await execution.executeLeadPromotion({ ...session, approval: { preview_id: target.id, idempotency_key: key,
       approval_receipt: await execution.readApprovalReceipt(target.options.includes("--receipt-stdin")) } }));
+  } catch (error) { return requestFailure(error); }
+};
+
+const markPaymentReceived = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const [mode, ...targetArgs] = args;
+  if (mode !== "preview" && mode !== "execute" && mode !== "status") return invalidInput("Use payments mark-received preview, execute, or status.");
+  const preview = mode === "preview";
+  const target = resourceTarget(targetArgs, preview ? ["--profile"] : ["--profile", "--idempotency-key"],
+    mode === "execute" ? ["--receipt-stdin"] : [], preview ? validReceivedPaymentId : isUuid);
+  if (!target || target.options.filter(option => option === "--receipt-stdin").length > 1) {
+    return invalidInput("Use one opaque payment or preview ID and the documented options.");
+  }
+  try {
+    const key = preview ? "" : oneOption(target.options, "--idempotency-key", "");
+    if (!preview && !isUuid(key)) {
+      return invalidInput("Use the original idempotency UUID for execution or status.");
+    }
+    const selected = await authenticatedProfile(target.options, dependencies);
+    if ("exitCode" in selected) return selected;
+    const session = { credentials: selected.credentials, profile: selected.profile,
+      persistCredentials: (credentials: import("./profile-store.js").StoredCredentials): Promise<void> => dependencies.saveCredentials(selected.name, credentials) };
+    if (preview) {
+      if (!execution.previewPaymentReceived) return unsupportedCommand("payments mark-received preview");
+      return resourceOutput(await execution.previewPaymentReceived({ ...session, proposal: { payment_id: target.id } }));
+    }
+    const identity = { preview_id: target.id, idempotency_key: key };
+    if (mode === "status") {
+      if (!execution.paymentReceivedStatus) return unsupportedCommand("payments mark-received status");
+      return resourceOutput(await execution.paymentReceivedStatus({ ...session, query: identity }));
+    }
+    if (!execution.readApprovalReceipt || !execution.executePaymentReceived) return unsupportedCommand("payments mark-received execute");
+    const approval_receipt = await execution.readApprovalReceipt(target.options.includes("--receipt-stdin"));
+    return resourceOutput(await execution.executePaymentReceived({ ...session, approval: { ...identity, approval_receipt } }));
   } catch (error) { return requestFailure(error); }
 };
 
@@ -1271,6 +1349,7 @@ export const run = async (args: readonly string[], dependencies: CliStorage = st
   if (first === "reports" && second === "taxes") return taxRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "margin") return marginRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "sales") return salesRead(args.slice(2), dependencies, execution);
+  if (first === "reports" && second === "operating-expenses") return operatingExpenseRead(args.slice(2), dependencies, execution);
   if (first === "payments" && second === "received-summary") return summaryRead(args.slice(2), dependencies, execution);
   if (validCommunicationResource(first) && second === "communications") return communicationRead(first, args.slice(2), dependencies, execution);
   if (first === "services" && second === "history") return serviceHistoryRead(args.slice(2), dependencies, execution);
