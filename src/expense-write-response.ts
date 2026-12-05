@@ -1,4 +1,4 @@
-import { canonicalErrorCode, correlationReference, recordedFailureCode } from "./agent-error.js";
+import { canonicalErrorCode, recordedFailureCode } from "./agent-error.js";
 import { expenseDatePattern } from "./expense-contract.js";
 import { expenseResponse } from "./expense-response.js";
 import { validResourceId } from "./resource-id.js";
@@ -61,7 +61,7 @@ export const validExpenseWriteInvocation = (value: unknown): value is ExpenseWri
 
 const metadata = (body: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | undefined =>
   record(body.meta) && body.meta.contract_version === "v1"
-    ? { contract_version: "v1", request_id: correlationReference(body.meta.request_id) } : undefined;
+    ? { contract_version: "v1", request_id: crypto.randomUUID() } : undefined;
 
 const exactRecord = (value: unknown): Readonly<Record<string, unknown>> | undefined => {
   if (!record(value) || !fields.every((field) => Object.hasOwn(value, field) && valueAllowed(field, value[field]))

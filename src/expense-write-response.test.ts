@@ -16,7 +16,7 @@ const data = { preview_id: id, operation: "expenses.create", request_hash: "h".r
 const preview = { ...data, expense_effect: { before: null, after: fields, report: { before: null, after: report } } };
 
 void test("expense previews reject mismatched identity and report contributions", () => {
-  assert.deepEqual(expenseWritePreviewResponse({ data: preview, meta }, "create", null), { data: preview, meta });
+  assert.deepEqual(expenseWritePreviewResponse({ data: preview, meta }, "create", null)?.data, preview);
   assert.equal(expenseWritePreviewResponse({ data: { ...preview, resource_id: "fabricated" }, meta }, "create", null), undefined);
   assert.equal(expenseWritePreviewResponse({ data: { ...preview, expiry: "2026-11-29" }, meta }, "update", "expense-id"), undefined);
   const inconsistent = { ...preview, expense_effect: { ...preview.expense_effect, report: { before: null, after: { ...report, amount: "9.01" } } } };
@@ -26,8 +26,8 @@ void test("expense previews reject mismatched identity and report contributions"
 void test("expense status stays bounded and never authorizes automatic retry", () => {
   const status = { preview_id: id, state: "ambiguous", retry_mutation: false, reconciliation_required: true };
   const error = { status: 503, error: { code: "execution_ambiguous", private: "hidden" } };
-  assert.deepEqual(expenseWriteStatusResponse({ data: { ...status, outcome: error }, meta }, "create", id),
-    { data: { ...status, outcome: { status: 503, error: { code: "execution_ambiguous" } } }, meta });
+  assert.deepEqual(expenseWriteStatusResponse({ data: { ...status, outcome: error }, meta }, "create", id)?.data,
+    { ...status, outcome: { status: 503, error: { code: "execution_ambiguous" } } });
   assert.equal(expenseWriteStatusResponse({ data: { ...status, retry_mutation: true, outcome: error }, meta }, "create", id), undefined);
 });
 
@@ -43,18 +43,22 @@ void test("expense results match the canonical audit reference for an uppercase 
   const resource = { ...fields, id: "expense-id", scheduled: false, period_start: null,
     created_at: "2026-11-29T20:00:00.000Z", updated_at: "2026-11-29T20:00:00.000Z" };
   const response = { data: { resource, audit_reference: id }, meta };
-  assert.deepEqual(expenseWriteExecutionResponse(response, id.toUpperCase()), response);
+  const projected = expenseWriteExecutionResponse({ ...response, meta: { ...meta, request_id: "private-reference" } }, id.toUpperCase());
+  assert.deepEqual(projected?.data, response.data);
+  assert.doesNotMatch(JSON.stringify(projected), /private-reference/u);
   assert.equal(expenseWriteExecutionResponse({ ...response, data: { ...response.data, audit_reference: idempotency_key } }, id), undefined);
 });
 
 void test("expense execute preserves canonical rejections and reconciles an unexpected success status", async () => {
-  const request = mock.fn(() => Promise.resolve(Response.json({ error: { code: "conflict" } }, { status: 409 })));
+  const receiptFragment = "r".repeat(20);
+  const request = mock.fn(() => Promise.resolve(Response.json({ error: { code: "conflict", request_id: receiptFragment } }, { status: 409 })));
   const client = createCanonicalCrmClient({ origin: "https://expense.example", getAccessToken: () => Promise.resolve("test-token"), request });
   const command: ExpenseWriteInvocation = { operation: "create", phase: "execute",
     input: { preview_id: id, idempotency_key, approval_receipt: "r".repeat(43) } };
   const conflict = await client.writeExpense(command);
   assert.equal(conflict.status, 409);
   assert.match(JSON.stringify(conflict.body), /"code":"conflict"/u);
+  assert.ok(!JSON.stringify(conflict.body).includes(receiptFragment));
   request.mock.mockImplementationOnce(() => Promise.resolve(Response.json({ error: { code: "unsupported_operation" } }, { status: 422 })));
   const unsupported = await client.writeExpense(command);
   assert.equal(unsupported.status, 422);

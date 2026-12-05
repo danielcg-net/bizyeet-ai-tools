@@ -534,8 +534,14 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         ...(isStatus ? {} : { body: serialized }), redirect: "error", signal: AbortSignal.timeout(15_000),
       });
       const body = await boundedResponse(response, 32_768);
-      if (!response.ok) return isExecute && response.status >= 500
-        ? failure(response.status, "execution_ambiguous") : recordCreateFailure(response.status, body);
+      if (!response.ok) {
+        if (isExecute && response.status >= 500) return failure(response.status, "execution_ambiguous");
+        const error = agentFailure(response.status, body);
+        // Reconciliation uses the original preview and idempotency key. Keep upstream error references private.
+        return { status: response.status, body: { error: {
+          code: error.code, request_id: crypto.randomUUID(), retryable: error.retryable,
+        } } };
+      }
       const projected = phase === "preview" ? expenseWritePreviewResponse(body, operation, "resource_id" in input ? input.resource_id : null)
         : phase === "execute" ? expenseWriteExecutionResponse(body, input.preview_id)
           : expenseWriteStatusResponse(body, operation, input.preview_id);
