@@ -46,6 +46,12 @@ void test("rejects wrong-currency and stale coverage metadata", () => {
   } } }, options), undefined);
 });
 
+void test("rejects an invalid time zone in the returned period", () => {
+  assert.equal(operatingExpenseReportResponse({ ...body, meta: { ...body.meta, period: {
+    ...body.meta.period, timeZone: "America/Invalid",
+  } } }, options), undefined);
+});
+
 void test("uses UTC schedule coverage when the checked instant falls on the prior tenant day", () => {
   const earlyUtc = { ...body, meta: { ...body.meta,
     period: { ...body.meta.period, todayDate: "2026-01-31" },

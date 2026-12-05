@@ -25,6 +25,10 @@ const timestamp = (value: unknown): value is string => typeof value === "string"
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const date = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value)
   && timestamp(`${value}T00:00:00.000Z`);
+const validTimeZone = (value: unknown): value is string => {
+  if (typeof value !== "string" || value.length > 128 || !/^[A-Za-z0-9_+:\-/]+$/u.test(value)) return false;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
+};
 const reportFields = Object.freeze(["revenue", "direct_cost", "gross_margin", "operating_expenses", "net_margin"] as const);
 const percentages = Object.freeze(["gross_margin_percent", "net_margin_percent"] as const);
 
@@ -84,7 +88,7 @@ export function operatingExpenseReportResponse(value: unknown, options: Operatin
     || period.range !== (options.range ?? "7d") || !timestamp(period.start) || !timestamp(period.end) || period.start >= period.end
     || !date(period.startDate) || !date(period.endDate) || !date(period.endDateExclusive) || !date(period.todayDate)
     || period.startDate > period.endDate || period.startInclusive !== true || period.endInclusive !== false
-    || typeof period.timeZone !== "string" || period.timeZone.length > 128 || !/^[A-Za-z0-9_+\-/]+$/u.test(period.timeZone)
+    || !validTimeZone(period.timeZone)
     || (options.range === "custom" && (period.startDate !== options.start_date || period.endDate !== options.end_date))
     || !reportRangeLabels(String(period.range), period.startDate, period.endDate, period.endDateExclusive, period.todayDate)) return undefined;
   // Recurring occurrence coverage follows the server's UTC cutoff. Report period labels use the tenant calendar.
