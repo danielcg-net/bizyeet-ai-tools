@@ -46,6 +46,22 @@ void test("rejects wrong-currency and stale coverage metadata", () => {
   } } }, options), undefined);
 });
 
+void test("uses UTC schedule coverage when the checked instant falls on the prior tenant day", () => {
+  const earlyUtc = { ...body, meta: { ...body.meta,
+    period: { ...body.meta.period, todayDate: "2026-01-31" },
+    source: { ...body.meta.source, checked_at: "2026-02-01T02:00:00.000Z" },
+  } };
+  const extendsPastToday = { ...options, end_date: "2026-02-02" };
+  const report = { ...earlyUtc, meta: { ...earlyUtc.meta,
+    period: { ...earlyUtc.meta.period, end: "2026-02-03T07:00:00.000Z", endDate: "2026-02-02", endDateExclusive: "2026-02-03" },
+    source: { ...earlyUtc.meta.source, schedule_coverage_through: "2026-02-01" },
+  } };
+  assert.ok(operatingExpenseReportResponse(report, extendsPastToday));
+  assert.equal(operatingExpenseReportResponse({ ...report, meta: { ...report.meta, source: {
+    ...report.meta.source, schedule_coverage_through: "2026-01-31",
+  } } }, extendsPastToday), undefined);
+});
+
 void test("requires the selected view and strips financial fields from expense-only output", () => {
   const redactedOptions = { ...options, view: "expenses_only" as const };
   const redactedBody = { ...body, meta: { ...body.meta, source: { ...body.meta.source, view: "recorded_expenses" } } };

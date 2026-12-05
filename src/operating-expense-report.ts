@@ -87,6 +87,7 @@ export function operatingExpenseReportResponse(value: unknown, options: Operatin
     || typeof period.timeZone !== "string" || period.timeZone.length > 128 || !/^[A-Za-z0-9_+\-/]+$/u.test(period.timeZone)
     || (options.range === "custom" && (period.startDate !== options.start_date || period.endDate !== options.end_date))
     || !reportRangeLabels(String(period.range), period.startDate, period.endDate, period.endDateExclusive, period.todayDate)) return undefined;
+  // Recurring occurrence coverage follows the server's UTC cutoff. Report period labels use the tenant calendar.
   const utcDay = source.checked_at.slice(0, 10);
   if (source.schedule_coverage_through !== (period.endDate < utcDay ? period.endDate : utcDay)
     || Math.abs(Date.parse(period.start) - Date.parse(`${period.startDate}T00:00:00.000Z`)) > 86_400_000
