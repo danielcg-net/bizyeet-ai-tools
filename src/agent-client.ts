@@ -6,7 +6,7 @@ import { validMarginReportOptions, type MarginReportOptions } from "./margin-rep
 import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validOperatingExpenseReportOptions, type OperatingExpenseReportOptions } from "./operating-expense-report.js";
 import type { Profile, StoredCredentials } from "./profile-store.js";
-import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
+import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type PaymentReceivedPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
 import { agentFailure } from "./agent-error.js";
 import { AUTH_RESPONSE_BYTES, readBoundedJson } from "./bounded-json.js";
 import { CRM_SEARCH_LIMIT_MESSAGE, validCrmSearch, validSalesSearch } from "./search-contract.js";
@@ -433,6 +433,18 @@ export const executeLeadPromotion = (input: WriteSession & Readonly<{ approval: 
 /** Reconcile the original promotion outcome without retrying its business effect. */
 export const leadPromotionStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
   invoke({ ...input, operation: (client) => client.leadPromotionStatus(input.query) });
+
+/** Request one exact payment receipt proposal and its canonical tax and communication effects. */
+export const previewPaymentReceived = (input: WriteSession & Readonly<{ proposal: PaymentReceivedPreview }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.previewPaymentReceived(input.proposal) });
+
+/** Submit one approved receipt transition with its original idempotency key. */
+export const executePaymentReceived = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.executePaymentReceived(input.approval) });
+
+/** Reconcile the exact original payment and send outcomes through a read-only API. */
+export const paymentReceivedStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
+  invoke({ ...input, operation: (client) => client.paymentReceivedStatus(input.query) });
 
 /** Preview one draft quote without replaying the mutation POST. */
 export const previewQuoteCreate = (input: WriteSession & Readonly<{ proposal: QuoteCreatePreview }>): Promise<AgentResult> =>
