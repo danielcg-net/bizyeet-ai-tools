@@ -42,9 +42,10 @@ import { receivedPaymentSummary } from "./agent-client.js";
 import { validPaymentSummaryOptions } from "./payment-summary-contract.js";
 import { readTaxReport } from "./agent-client.js";
 import { validTaxReportOptions, type TaxReportOptions } from "./tax-report-contract.js";
-import { readMarginReport, readSalesReport } from "./agent-client.js";
+import { readMarginReport, readSalesReport, readOperatingExpenseReport } from "./agent-client.js";
 import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
+import { validOperatingExpenseReportOptions, type OperatingExpenseReportOptions } from "./operating-expense-report.js";
 import { validBookingSummaryOptions } from "./booking-contract.js";
 import { getQuote, listQuotes, getService, listServices, getCatalogItem, listCatalog } from "./agent-client.js";
 import { validCatalogReadFields } from "./catalog-read-contract.js";
@@ -84,6 +85,7 @@ type CliRuntime = Readonly<{
   readTaxReport?: (input: Omit<Parameters<typeof readTaxReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readMarginReport?: (input: Omit<Parameters<typeof readMarginReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readSalesReport?: (input: Omit<Parameters<typeof readSalesReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  readOperatingExpenseReport?: (input: Omit<Parameters<typeof readOperatingExpenseReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   getExpense?: (input: Omit<Parameters<typeof getExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   listExpenses?: (input: Omit<Parameters<typeof listExpenses>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   getExpenseSchedule?: (input: Omit<Parameters<typeof getExpenseSchedule>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -171,6 +173,7 @@ const runtime: CliRuntime = {
   readTaxReport: async (input) => readTaxReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readMarginReport: async (input) => readMarginReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readSalesReport: async (input) => readSalesReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  readOperatingExpenseReport: async (input) => readOperatingExpenseReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getExpense: async (input) => getExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listExpenses: async (input) => listExpenses({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getExpenseSchedule: async (input) => getExpenseSchedule({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
@@ -325,6 +328,7 @@ const helpMessage = [
   "       bizyeet reports taxes [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--authority <code>] [--province <code>] [--currency <code>] [--entry-type <collected|reversal|adjustment>] [--page <number>] [--limit <1-100>] [--fields <csv>] [--profile <name>] [--export]",
   "       bizyeet reports margin [--kind <completed_services|active_services|sent_quotes>] [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--page <number>] [--limit <1-50>] [--fields <csv>] [--profile <name>] [--export]",
   "       bizyeet reports sales [--mode <cohort|activity>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--currency <ISO>] [--dir <asc|desc>] [--limit <1-100>] [--cursor <opaque>] [--profile <name>] [--export]",
+  "       bizyeet reports operating-expenses [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--currency <code>] [--category <code>] [--page <number>] [--limit <1-100>] [--view <margin|expenses_only>] [--profile <name>] [--export]",
   "Tax reports require reports.read and tenant-admin access. Month is month-to-date; totals remain in separate currencies and are not filing-ready.",
   "Margin reports require reports.read and tenant-admin access. Missing costs are not zero; totals remain in separate currencies.",
   "       bizyeet --version",
@@ -872,6 +876,34 @@ const salesRead = async (args: readonly string[], dependencies: CliStorage, exec
   } catch (error) { return requestFailure(error); }
 };
 
+const operatingExpenseReadOptions = (args: readonly string[]): OperatingExpenseReportOptions | undefined => {
+  const mapping = { "--range": "range", "--start-date": "start_date", "--end-date": "end_date",
+    "--currency": "currency", "--category": "category", "--page": "page", "--limit": "page_size", "--view": "view" };
+  try {
+    if (!hasOnlyOptions(args, [...Object.keys(mapping), "--profile"], ["--export"])
+      || args.filter((arg) => arg === "--export").length > 1) return undefined;
+    const options = Object.fromEntries(Object.entries(mapping).flatMap(([flag, key]): readonly (readonly [string, unknown])[] => {
+      const value = oneOption(args, flag);
+      if (!value) return [];
+      return [[key, key === "page" || key === "page_size" ? (/^[1-9]\d*$/u.test(value) ? Number(value) : null) : value]];
+    }));
+    return validOperatingExpenseReportOptions(options) ? options : undefined;
+  } catch { return undefined; }
+};
+
+const operatingExpenseRead = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const options = operatingExpenseReadOptions(args);
+  if (!options) return invalidInput("Operating expense report options are invalid.");
+  try {
+    const authenticated = await authenticatedProfile(args, dependencies);
+    if ("exitCode" in authenticated) return authenticated;
+    if (!execution.readOperatingExpenseReport) return unsupportedCommand("reports operating-expenses");
+    const persistCredentials: PersistCredentials = (credentials) => dependencies.saveCredentials(authenticated.name, credentials);
+    return await readOutput(await execution.readOperatingExpenseReport({ credentials: authenticated.credentials, profile: authenticated.profile,
+      options, persistCredentials }), args.includes("--export"), execution);
+  } catch (error) { return requestFailure(error); }
+};
+
 const crmRead = async (resource: "customers" | "leads" | "payments" | "services" | "quotes" | "catalog", args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
   const [command, ...options] = args;
   if ((resource === "customers" || resource === "leads") && command === "create") return recordCreate(resource, options, dependencies, execution);
@@ -1225,6 +1257,7 @@ export const run = async (args: readonly string[], dependencies: CliStorage = st
   if (first === "reports" && second === "taxes") return taxRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "margin") return marginRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "sales") return salesRead(args.slice(2), dependencies, execution);
+  if (first === "reports" && second === "operating-expenses") return operatingExpenseRead(args.slice(2), dependencies, execution);
   if (first === "payments" && second === "received-summary") return summaryRead(args.slice(2), dependencies, execution);
   if (validCommunicationResource(first) && second === "communications") return communicationRead(first, args.slice(2), dependencies, execution);
   if (first === "services" && second === "history") return serviceHistoryRead(args.slice(2), dependencies, execution);
