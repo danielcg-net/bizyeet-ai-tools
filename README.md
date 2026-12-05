@@ -516,6 +516,22 @@ Pass `--cursor` with the same filters and page size to continue a report.
 It supports up to 1,000 rows and 1 MiB and cannot be combined with `--cursor`
 or `--limit`. The output identifies Services and events with opaque IDs.
 
+## Operating-expense and net-margin reports
+
+```sh
+bizyeet reports operating-expenses --range month --currency USD --category software --export
+```
+
+Both views require `reports.read` and `expenses.read` with the corresponding
+live dashboard permissions. The default margin view also requires the current
+tenant-admin role. Use `--view expenses_only` to read recorded expense totals,
+counts and categories. The server groups the results by recorded currency.
+
+Pending recurring entries are excluded from the amounts. The source metadata
+reports schedule freshness through the stated date as caught up, pending, or
+unknown. The report does not generate expenses. `--limit` and `--export`
+cover one page of up to 100 currency groups. Custom dates use the tenant calendar.
+
 ## Received-payment summaries
 
 Servers with the received-summary contract deployed support:

@@ -4,6 +4,7 @@ import { isUncertainCredentialPersistence, uncertainCredentialPersistenceError }
 import { validOAuthScope } from "./oauth-scope.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
 import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
+import { validOperatingExpenseReportOptions, type OperatingExpenseReportOptions } from "./operating-expense-report.js";
 import type { Profile, StoredCredentials } from "./profile-store.js";
 import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type PaymentReceivedPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
 import { agentFailure } from "./agent-error.js";
@@ -217,6 +218,12 @@ export const readMarginReport = async (input: Omit<Parameters<typeof receivedPay
 export const readSalesReport = async (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "options"> & Readonly<{ options: SalesReportOptions }>): Promise<AgentResult> => {
   if (!validSalesReportOptions(input.options)) throw new Error("Sales report options are invalid.");
   return invoke({ ...input, operation: (client) => client.salesReport(input.options) });
+};
+
+/** Read recorded operating expenses and comparable net margins through canonical OAuth. */
+export const readOperatingExpenseReport = async (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "options"> & Readonly<{ options: OperatingExpenseReportOptions }>): Promise<AgentResult> => {
+  if (!validOperatingExpenseReportOptions(input.options)) throw new Error("Operating expense report options are invalid.");
+  return invoke({ ...input, operation: (client) => client.operatingExpenseReport(input.options) });
 };
 
 /** Lists at most 100 contract-defined customer records without accepting arbitrary paths or query keys. */
