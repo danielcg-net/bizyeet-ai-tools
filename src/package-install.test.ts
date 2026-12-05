@@ -201,7 +201,7 @@ const serveSyntheticPromotion = async (request: IncomingMessage, response: Serve
   // A synthetic recorded result validates CLI replay transport, not backend atomicity.
   send(201, { data: promotionOutcome, meta });
 };
-const receivedPaymentId = `pay1.${"a".repeat(64)}.synthetic-received-payment`;
+const receivedPaymentId = `pay1.${"a".repeat(64)}.${encodeURIComponent("€".repeat(50))}`;
 const receivedPaymentBinding = "b".repeat(64);
 const receivedPaymentTime = "2026-11-15T00:00:00.000Z";
 const receivedPaymentCore = { version: 1, payment_id: receivedPaymentId, preview_id: previewId, source_version: receivedPaymentBinding };

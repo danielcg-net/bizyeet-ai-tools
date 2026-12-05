@@ -631,7 +631,8 @@ const crmListOptions = (resource: "customers" | "leads" | "payments" | "services
 const beforeSeparator = (args: readonly string[]): readonly string[] =>
   args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
 
-const resourceTarget = (args: readonly string[], valueOptions: readonly string[], flags: readonly string[] = []): Readonly<{ id: string; options: readonly string[] }> | undefined => {
+const resourceTarget = (args: readonly string[], valueOptions: readonly string[], flags: readonly string[] = [],
+  validateId: (value: string) => boolean = validResourceId): Readonly<{ id: string; options: readonly string[] }> | undefined => {
   const separator = args.indexOf("--");
   const positional = separator < 0
     ? args.findIndex((argument, index) => !argument.startsWith("--") && !valueOptions.includes(args[index - 1] ?? ""))
@@ -639,7 +640,7 @@ const resourceTarget = (args: readonly string[], valueOptions: readonly string[]
   const id = args[positional];
   const options = separator < 0 ? args.filter((_argument, index) => index !== positional) : args.slice(0, separator);
   if (id === undefined || (separator >= 0 && positional !== args.length - 1)
-    || !validResourceId(id) || !hasOnlyOptions(options, valueOptions, flags)) return undefined;
+    || !validateId(id) || !hasOnlyOptions(options, valueOptions, flags)) return undefined;
   return { id, options };
 };
 
@@ -990,14 +991,14 @@ const markPaymentReceived = async (args: readonly string[], dependencies: CliSto
   if (mode !== "preview" && mode !== "execute" && mode !== "status") return invalidInput("Use payments mark-received preview, execute, or status.");
   const preview = mode === "preview";
   const target = resourceTarget(targetArgs, preview ? ["--profile"] : ["--profile", "--idempotency-key"],
-    mode === "execute" ? ["--receipt-stdin"] : []);
+    mode === "execute" ? ["--receipt-stdin"] : [], preview ? validReceivedPaymentId : isUuid);
   if (!target || target.options.filter(option => option === "--receipt-stdin").length > 1) {
     return invalidInput("Use one opaque payment or preview ID and the documented options.");
   }
   try {
     const key = preview ? "" : oneOption(target.options, "--idempotency-key", "");
-    if (preview ? !validReceivedPaymentId(target.id) : !isUuid(target.id) || !isUuid(key)) {
-      return invalidInput("Use a payment handle for preview and the original preview UUID and idempotency UUID for execution or status.");
+    if (!preview && !isUuid(key)) {
+      return invalidInput("Use the original idempotency UUID for execution or status.");
     }
     const selected = await authenticatedProfile(target.options, dependencies);
     if ("exitCode" in selected) return selected;

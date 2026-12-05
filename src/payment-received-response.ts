@@ -1,5 +1,4 @@
 import { correlationReference } from "./agent-error.js";
-import { validResourceId } from "./resource-id.js";
 import { isUuid } from "./uuid.js";
 
 type Data = Readonly<Record<string, unknown>>;
@@ -30,11 +29,11 @@ const displayTimeZone = (value: unknown): value is string => {
 
 /** Validate the existing canonical payment identity without extracting a selectable tenant. */
 export const validReceivedPaymentId = (value: unknown): value is string => {
-  if (!validResourceId(value) || !/^pay1\.[0-9a-f]{64}\..+$/u.test(value)) return false;
+  if (typeof value !== "string" || value.length > 520 || !/^pay1\.[0-9a-f]{64}\..+$/u.test(value)) return false;
   const encoded = value.slice(70);
   try {
     const native = decodeURIComponent(encoded);
-    return native.length > 0 && native.length <= 128 && encodeURIComponent(native) === encoded;
+    return native.length > 0 && native.length <= 128 && native.trim() === native && encodeURIComponent(native) === encoded;
   } catch { return false; }
 };
 

@@ -637,7 +637,8 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         : { preview_id: previewId, idempotency_key: key, approval_receipt: input.approval_receipt };
       const url = `${origin}/api/agent/payments/mark-received-${mode}?${parameters.toString()}`;
       const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
-      const init = { redirect: "error" as const, signal: AbortSignal.timeout(15_000) };
+      // Execution may wait for both provider calls, receipt and review request, after committing.
+      const init = { redirect: "error" as const, signal: AbortSignal.timeout(execute ? 30_000 : 15_000) };
       const response = mode === "status" ? await requestRead(url, { ...init, method: "GET", headers })
         : await request(url, { ...init, method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await boundedResponse(response, 32_768).catch(() => undefined);
@@ -647,6 +648,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         if (execute && (response.status >= 500 || error.code === "internal_error")) {
           return failure(response.status >= 500 ? response.status : 503, "execution_ambiguous");
         }
+        // Status uses the original preview ID and idempotency key. Discard any credential reflected as a request ID.
         const requestId = containsProtectedValue(error.requestId, protectedValues)
           ? crypto.randomUUID() : error.requestId;
         return { status: response.status, body: { error: { code: error.code, request_id: requestId, retryable: !execute && error.retryable } } };

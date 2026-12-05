@@ -41,8 +41,20 @@ void test("validates amount, state, calendar, zone and communication fields with
   assert.ok(invalid.every(data => paymentReceivedPreviewResponse({ data, meta }, paymentId) === undefined));
   assert.equal(paymentReceivedOutcomeResponse({ data: { ...outcome, communications: { ...outcome.communications,
     receipt: { state: "delivered" } } }, meta }, previewId), undefined);
-  assert.equal(validReceivedPaymentId(`pay1.${"a".repeat(64)}.a%2fb`), false);
-  assert.equal(validReceivedPaymentId(`pay1.${"a".repeat(64)}..legacy`), true);
+});
+
+void test("requires a nonempty canonical native ID and supports the payment endpoint's full ID length", () => {
+  const prefix = `pay1.${"a".repeat(64)}.`;
+  assert.equal(validReceivedPaymentId(prefix), false);
+  assert.equal(validReceivedPaymentId(`${prefix}%20`), false);
+  assert.equal(validReceivedPaymentId(`${prefix}payment%20`), false);
+  assert.equal(validReceivedPaymentId(`${prefix}a%2fb`), false);
+  assert.equal(validReceivedPaymentId(`${prefix}a%2Fb`), true);
+  assert.equal(validReceivedPaymentId(`${prefix}.legacy`), true);
+  assert.equal(validReceivedPaymentId(`${prefix}${"a".repeat(129)}`), false);
+  const wideId = encodeURIComponent("€".repeat(50));
+  assert.equal(validReceivedPaymentId(`${prefix}${wideId}`), true);
+  assert.equal(validReceivedPaymentId(`${prefix}${wideId}a`), false);
 });
 
 void test("accepts only closed ineligible and historical findings", () => {
@@ -59,7 +71,10 @@ void test("accepts only closed ineligible and historical findings", () => {
   assert.deepEqual(paymentReceivedPreviewResponse({ data: historical, meta }, paymentId)?.data, historical);
 });
 
-void test("sends only the fixed OAuth routes and treats ambiguous execution as one submission", async () => {
+void test("sends only the fixed OAuth routes and treats an execution timeout as one submission", async (context) => {
+  const timeout = context.mock.method(AbortSignal, "timeout", (milliseconds: number) =>
+    milliseconds === 30_000 ? AbortSignal.abort(new DOMException("Synthetic deadline elapsed.", "TimeoutError"))
+      : new AbortController().signal);
   const transport = mock.fn((url: string, init: RequestInit) => {
     const parsed = new URL(url);
     const mode = parsed.pathname.split("-").pop();
@@ -78,8 +93,12 @@ void test("sends only the fixed OAuth routes and treats ambiguous execution as o
       if (typeof init.body !== "string") throw new Error("Expected a bounded JSON POST body.");
       assert.deepEqual(JSON.parse(init.body) as unknown, mode === "preview" ? { payment_id: paymentId } : approval);
     }
-    return Promise.resolve(mode === "execute" ? Response.json({ error: { code: "internal_error", message: "private@example.invalid" } }, { status: 503 })
-      : Response.json({ data: mode === "preview" ? preview : outcome, meta }));
+    if (mode === "execute") {
+      const reason: unknown = init.signal?.reason;
+      assert.ok(reason instanceof DOMException && reason.name === "TimeoutError");
+      return Promise.reject(reason);
+    }
+    return Promise.resolve(Response.json({ data: mode === "preview" ? preview : outcome, meta }));
   });
   const client = createCanonicalCrmClient({ origin: "https://tenant.example", request: transport, getAccessToken: () => Promise.resolve("synthetic-oauth") });
   assert.equal((await client.previewPaymentReceived({ payment_id: "native-id" })).status, 400);
@@ -87,6 +106,7 @@ void test("sends only the fixed OAuth routes and treats ambiguous execution as o
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 503, body: { error: { code: "execution_ambiguous" } } });
   assert.deepEqual(await client.paymentReceivedStatus({ preview_id: previewId, idempotency_key: key }), { status: 200, body: { data: outcome, meta } });
   assert.equal(transport.mock.callCount(), 3);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments), [[15_000], [30_000], [15_000]]);
 });
 
 void test("retains safe denials and rejects reflected receipts or unverifiable execution replies", async () => {
@@ -94,6 +114,7 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
     Response.json({ error: { code, request_id: requestId } }, { status });
   const token = "synthetic-oauth";
   const responses = [
+    recorded(403, "authorization_denied", "safe-upstream-reference"),
     recorded(403, "authorization_denied", receipt),
     recorded(404, "not_found", token),
     recorded(409, "unknown_error", receipt),
@@ -105,6 +126,9 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
     request.mock.mockImplementationOnce(() => Promise.resolve(response), index);
   });
   const client = createCanonicalCrmClient({ origin: "https://tenant.example", request, getAccessToken: () => Promise.resolve(token) });
+  assert.deepEqual(await client.executePaymentReceived(approval), { status: 403, body: {
+    error: { code: "authorization_denied", request_id: "safe-upstream-reference", retryable: false },
+  } });
   const denied = await client.executePaymentReceived(approval);
   assert.equal(denied.status, 403);
   assert.match(JSON.stringify(denied.body), /authorization_denied/u);

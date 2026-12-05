@@ -351,9 +351,10 @@ Review the amounts and messages, then approve the exact proposal to obtain its
 single-use receipt. Enter the receipt at the execution prompt or pipe it through
 `--receipt-stdin` in a trusted shell.
 
-Keep the original preview ID and idempotency UUID. Use `status` with both after
-a missing or uncertain execution response. Status reports the financial, tax and
-individual message outcomes. An `accepted` message has provider acceptance.
+Execution waits up to 30 seconds for the server response. Keep the original
+preview ID and idempotency UUID. Use `status` with both after a missing or
+uncertain execution response. Status reports the financial, tax and individual
+message outcomes. An `accepted` message has provider acceptance.
 The recovery command only reads evidence for the original execution.
 
 ## Read bookings
