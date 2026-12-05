@@ -326,7 +326,36 @@ The same read contract is exposed by `bizyeet_payments_list` and
 `bizyeet_payments_get` MCP tools for payment-only fields. Use
 `bizyeet_payments_list_with_relationships` or `bizyeet_payments_get_with_relationships`
 with an explicit `customer` or `service` field for relationships; these tools
-advertise both `payments.read` and `customers.read`. Financial writes are not exposed by this increment.
+advertise both `payments.read` and `customers.read`.
+
+## Mark a payment received
+
+Use these commands with an OAuth profile and a BizYeet server that has enabled
+the payment-received API. The operation requires `payments.write` and current
+payment permission. When the preview includes an automatic customer message,
+the operation also requires `mail.send` and current mail permission. The server
+operator must enable `AGENT_PAYMENT_RECEIVED_ENABLED` before using these commands
+in that environment. The beta.2 candidate excludes these commands.
+
+```sh
+bizyeet payments mark-received preview "$PAYMENT_ID"
+bizyeet payments mark-received execute "$PREVIEW_ID" --idempotency-key "$EXECUTION_KEY"
+bizyeet payments mark-received status "$PREVIEW_ID" --idempotency-key "$EXECUTION_KEY"
+```
+
+Use a payment ID returned by `payments list` or `payments get`. An eligible
+preview shows the status change, exact minor-unit amounts, tax effective date
+and disposition of each automatic message. Open
+`<issuer>/dashboard/#/agent-approvals/<preview-id>` in the signed-in dashboard.
+Review the amounts and messages, then approve the exact proposal to obtain its
+single-use receipt. Enter the receipt at the execution prompt or pipe it through
+`--receipt-stdin` in a trusted shell.
+
+Execution waits up to 30 seconds for the server response. Keep the original
+preview ID and idempotency UUID. Use `status` with both after a missing or
+uncertain execution response. Status reports the financial, tax and individual
+message outcomes. An `accepted` message has provider acceptance.
+The recovery command only reads evidence for the original execution.
 
 ## Read bookings
 
