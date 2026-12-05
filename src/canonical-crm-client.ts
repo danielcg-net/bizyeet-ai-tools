@@ -652,10 +652,10 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
         if (execute && (response.status >= 500 || error.code === "internal_error")) {
           return failure(response.status >= 500 ? response.status : 503, "execution_ambiguous");
         }
-        // Status uses the original preview ID and idempotency key. Discard any credential reflected as a request ID.
-        const requestId = containsProtectedValue(error.requestId, protectedValues)
-          ? crypto.randomUUID() : error.requestId;
-        return { status: response.status, body: { error: { code: error.code, request_id: requestId, retryable: !execute && error.retryable } } };
+        // Upstream error references can contain credential fragments. Reconciliation uses the preview ID and idempotency key.
+        return { status: response.status, body: { error: {
+          code: error.code, request_id: crypto.randomUUID(), retryable: !execute && error.retryable,
+        } } };
       }
       const projected = preview ? paymentReceivedPreviewResponse(body, String(input.payment_id)) : paymentReceivedOutcomeResponse(body, previewId);
       return projected && !containsProtectedValue(projected, protectedValues) && (response.status === 200 || (execute && response.status === 202))

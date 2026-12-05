@@ -133,9 +133,9 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
     Response.json({ error: { code, request_id: requestId } }, { status });
   const token = "synthetic-oauth";
   const responses = [
-    recorded(403, "authorization_denied", "safe-upstream-reference"),
+    recorded(403, "authorization_denied", receipt.slice(0, 20)),
     recorded(403, "authorization_denied", receipt),
-    recorded(404, "not_found", token),
+    recorded(404, "not_found", token.slice(0, 10)),
     recorded(409, "unknown_error", receipt),
     Response.json({ data: outcome, meta: { ...meta, request_id: receipt } }),
     Response.json({ data: outcome, meta }, { status: 202 }),
@@ -145,9 +145,11 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
     request.mock.mockImplementationOnce(() => Promise.resolve(response), index);
   });
   const client = createCanonicalCrmClient({ origin: "https://tenant.example", request, getAccessToken: () => Promise.resolve(token) });
-  assert.deepEqual(await client.executePaymentReceived(approval), { status: 403, body: {
-    error: { code: "authorization_denied", request_id: "safe-upstream-reference", retryable: false },
-  } });
+  const partialReceipt = await client.executePaymentReceived(approval);
+  assert.equal(partialReceipt.status, 403);
+  assert.match(JSON.stringify(partialReceipt.body), /authorization_denied/u);
+  assert.match(JSON.stringify(partialReceipt.body), /"retryable":false/u);
+  assert.ok(!JSON.stringify(partialReceipt.body).includes(receipt.slice(0, 20)));
   const denied = await client.executePaymentReceived(approval);
   assert.equal(denied.status, 403);
   assert.match(JSON.stringify(denied.body), /authorization_denied/u);
@@ -155,7 +157,7 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
   const disabled = await client.previewPaymentReceived({ payment_id: paymentId });
   assert.equal(disabled.status, 404);
   assert.match(JSON.stringify(disabled.body), /not_found/u);
-  assert.ok(!JSON.stringify(disabled.body).includes(token));
+  assert.ok(!JSON.stringify(disabled.body).includes(token.slice(0, 10)));
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 503, body: { error: { code: "execution_ambiguous" } } });
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 502, body: { error: { code: "execution_ambiguous" } } });
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 202, body: { data: outcome, meta } });
