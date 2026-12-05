@@ -659,7 +659,8 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       }
       const projected = preview ? paymentReceivedPreviewResponse(body, String(input.payment_id)) : paymentReceivedOutcomeResponse(body, previewId);
       return projected && !containsProtectedValue(projected, protectedValues) && (response.status === 200 || (execute && response.status === 202))
-        ? { status: response.status, body: projected } : failure(502, execute ? "execution_ambiguous" : "invalid_response");
+        ? { status: response.status, body: { data: projected.data, meta: { ...projected.meta, request_id: crypto.randomUUID() } } }
+        : failure(502, execute ? "execution_ambiguous" : "invalid_response");
     } catch { return failure(503, execute ? "execution_ambiguous" : "request_unavailable"); }
   };
   const serviceCreate = async (input: unknown, preview: boolean): Promise<CanonicalResult> => {

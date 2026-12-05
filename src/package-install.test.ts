@@ -795,7 +795,8 @@ void test("installed CLI verifies identity and performs canonical list-to-exact-
         "--profile", testProfile(directory)], directory, environment);
       assert.match(receivedPaymentPreview, /"total_minor":8400/u);
       assert.match(receivedPaymentExecution, /"financial_state":"received"/u);
-      assert.equal(receivedPaymentExecution, receivedPaymentStatus);
+      assert.deepEqual((JSON.parse(receivedPaymentExecution) as { data: unknown }).data,
+        (JSON.parse(receivedPaymentStatus) as { data: unknown }).data);
       assert.doesNotMatch(receivedPaymentPreview + receivedPaymentExecution + receivedPaymentStatus, /synthetic-access|synthetic-refresh|rrrrrrrr/u);
       const leadStatus = await runInstalled(["leads", "update", "status", previewId, "--idempotency-key", executionKey, "--profile", testProfile(directory)], directory, environment);
       const quotePreview = await runInstalled(["quotes", "update", "preview", quoteId, "--input-stdin", "--profile", testProfile(directory)], directory, environment, JSON.stringify(quoteRevision));

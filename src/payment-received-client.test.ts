@@ -123,7 +123,11 @@ void test("sends only the fixed OAuth routes and treats an execution timeout as 
   assert.equal((await client.previewPaymentReceived({ payment_id: "native-id" })).status, 400);
   assert.equal((await client.previewPaymentReceived({ payment_id: paymentId })).status, 200);
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 503, body: { error: { code: "execution_ambiguous" } } });
-  assert.deepEqual(await client.paymentReceivedStatus({ preview_id: previewId, idempotency_key: key }), { status: 200, body: { data: outcome, meta } });
+  const status = await client.paymentReceivedStatus({ preview_id: previewId, idempotency_key: key });
+  assert.equal(status.status, 200);
+  assert.ok(status.body && typeof status.body === "object" && "data" in status.body && "meta" in status.body);
+  assert.deepEqual(status.body.data, outcome);
+  assert.match(JSON.stringify(status.body.meta), /"contract_version":"v1","request_id":"[0-9a-f-]{36}"/u);
   assert.equal(transport.mock.callCount(), 3);
   assert.deepEqual(timeout.mock.calls.map(call => call.arguments), [[15_000], [30_000], [15_000]]);
 });
@@ -138,7 +142,7 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
     recorded(404, "not_found", token.slice(0, 10)),
     recorded(409, "unknown_error", receipt),
     Response.json({ data: outcome, meta: { ...meta, request_id: receipt } }),
-    Response.json({ data: outcome, meta }, { status: 202 }),
+    Response.json({ data: outcome, meta: { ...meta, request_id: receipt.slice(0, 20) } }, { status: 202 }),
   ];
   const request = mock.fn((): Promise<Response> => Promise.reject(new Error("Unexpected request")));
   responses.forEach((response, index) => {
@@ -160,5 +164,9 @@ void test("retains safe denials and rejects reflected receipts or unverifiable e
   assert.ok(!JSON.stringify(disabled.body).includes(token.slice(0, 10)));
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 503, body: { error: { code: "execution_ambiguous" } } });
   assert.deepEqual(await client.executePaymentReceived(approval), { status: 502, body: { error: { code: "execution_ambiguous" } } });
-  assert.deepEqual(await client.executePaymentReceived(approval), { status: 202, body: { data: outcome, meta } });
+  const accepted = await client.executePaymentReceived(approval);
+  assert.equal(accepted.status, 202);
+  assert.ok(accepted.body && typeof accepted.body === "object" && "data" in accepted.body);
+  assert.deepEqual(accepted.body.data, outcome);
+  assert.ok(!JSON.stringify(accepted.body).includes(receipt.slice(0, 20)));
 });
