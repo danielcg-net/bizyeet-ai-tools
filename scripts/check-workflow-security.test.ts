@@ -73,6 +73,9 @@ void test("only the isolated same-repository DeepSeek review may write PR commen
     ["other.yml: DeepSeek secret may only be used by the isolated review job"],
   );
   const unsafe = [
+    source.replace(" && github.event.pull_request.user.login != 'dependabot[bot]'", ""),
+    source.replace("github.event.pull_request.user.login", "github.actor"),
+    source.replace("github.event.pull_request.user.login", "github.head_ref"),
     source.replace("github.event.pull_request.head.repo.full_name == github.repository", "github.event.pull_request.number > 0"),
     source.replace("runs-on: ubuntu-latest", "runs-on: [self-hosted, bizyeet]"),
     source.replace("reconcile-threads: \"false\"", "reconcile-threads: \"true\""),
