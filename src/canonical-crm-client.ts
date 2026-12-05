@@ -618,8 +618,12 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     if (!record(input)) return failure(400, "invalid_request");
     const preview = mode === "preview";
     const execute = mode === "execute";
-    if (preview ? Object.keys(input).length !== 1 || !validReceivedPaymentId(input.payment_id)
-      : Object.keys(input).length !== (execute ? 3 : 2) || !uuid(input.preview_id) || !uuid(input.idempotency_key)
+    const required = preview ? ["payment_id"]
+      : execute ? ["preview_id", "idempotency_key", "approval_receipt"] : ["preview_id", "idempotency_key"];
+    const keys = Object.keys(input);
+    if (keys.length !== required.length || !keys.every(key => required.includes(key))) return failure(400, "invalid_request");
+    if (preview ? !validReceivedPaymentId(input.payment_id)
+      : !uuid(input.preview_id) || !uuid(input.idempotency_key)
       || (execute && (typeof input.approval_receipt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(input.approval_receipt)))) {
       return failure(400, "invalid_request");
     }

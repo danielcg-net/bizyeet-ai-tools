@@ -71,6 +71,25 @@ void test("accepts only closed ineligible and historical findings", () => {
   assert.deepEqual(paymentReceivedPreviewResponse({ data: historical, meta }, paymentId)?.data, historical);
 });
 
+void test("rejects extra or inherited payment receipt keys before acquiring a token", async () => {
+  const getAccessToken = mock.fn(() => Promise.resolve("synthetic-oauth"));
+  const request = mock.fn((): Promise<Response> => Promise.reject(new Error("Unexpected request")));
+  const client = createCanonicalCrmClient({ origin: "https://tenant.example", request, getAccessToken });
+  const status = { preview_id: previewId, idempotency_key: key };
+  const inherited = Object.create({ idempotency_key: key }, {
+    preview_id: { value: previewId, enumerable: true },
+    extra: { value: "unexpected", enumerable: true },
+  }) as typeof status;
+
+  const extra = { extra: "unexpected" };
+  assert.equal((await client.previewPaymentReceived({ payment_id: paymentId, ...extra })).status, 400);
+  assert.equal((await client.executePaymentReceived({ ...approval, ...extra })).status, 400);
+  assert.equal((await client.paymentReceivedStatus({ ...status, ...extra })).status, 400);
+  assert.equal((await client.paymentReceivedStatus(inherited)).status, 400);
+  assert.equal(getAccessToken.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});
+
 void test("sends only the fixed OAuth routes and treats an execution timeout as one submission", async (context) => {
   const timeout = context.mock.method(AbortSignal, "timeout", (milliseconds: number) =>
     milliseconds === 30_000 ? AbortSignal.abort(new DOMException("Synthetic deadline elapsed.", "TimeoutError"))
