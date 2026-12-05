@@ -446,6 +446,32 @@ The matching MCP tools are `bizyeet_expense_schedules_list` and
 opaque and distinct from an expense ID. Internal notes and tenant identifiers
 are excluded. These reads never create or materialize expense occurrences.
 
+### Approved standalone expense changes
+
+Servers with standalone expense writes enabled require a separate `expenses.write`
+grant and the live expense permission. Preview shows the exact amount, currency,
+incurred and paid dates, status, and how the record contributes to operating-expense
+reports. Review it in the dashboard and collect the human approval receipt before
+execution. Standalone entries cover bookkeeping. Recurring schedules have their own authority.
+
+```bash
+bizyeet expenses create preview --input-stdin < expense.json
+bizyeet expenses update preview <expense-id> --input-stdin < changes.json
+bizyeet expenses create execute <preview-id> --idempotency-key <uuid>
+bizyeet expenses create status <preview-id> --idempotency-key <uuid>
+```
+
+For creation, pass a single object with `name`, `category`, exact decimal-string
+`amount`, `currency`, and `incurred_on`. Optional fields are `vendor`,
+`paid_on`, and `status` (`due`, `paid`, or `skipped`). The update input
+contains only changed fields. Set `vendor` or `paid_on` to `null` to clear it.
+Use the granted profile and the canonical expense ID from a prior read.
+
+For edits, use `expenses update execute` and `expenses update status`.
+Enter the receipt using hidden terminal input or a pipe with `--receipt-stdin`.
+Use status with the original preview ID and idempotency key after uncertain
+execution.
+
 ## Tax collection reports
 
 Servers with the canonical tax-report contract deployed support:

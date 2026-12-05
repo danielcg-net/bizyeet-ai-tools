@@ -31,11 +31,12 @@ import { readCommunications } from "./agent-client.js";
 import { validCommunicationOptions, validCommunicationResource, type CommunicationResource } from "./communication-contract.js";
 import { validPaymentQuery } from "./payment-contract.js";
 import { validReceivedPaymentId } from "./payment-received-response.js";
-import { getExpense, listExpenses } from "./agent-client.js";
+import { getExpense, listExpenses, writeExpense } from "./agent-client.js";
+import { validExpenseWriteFields, type ExpenseWriteInvocation, type ExpenseWriteOperation } from "./expense-write-response.js";
 import { validExpenseListOptions } from "./expense-contract.js";
 import { getExpenseSchedule, listExpenseSchedules } from "./agent-client.js";
 import { validExpenseScheduleListOptions } from "./expense-schedule-contract.js";
-import { readChanges, readApprovalReceipt, readQuoteProposal, readRecordProposal, readServiceProposal } from "./write-input.js";
+import { readChanges, readApprovalReceipt, readQuoteProposal, readRecordProposal, readServiceProposal, readExpenseProposal } from "./write-input.js";
 import { credentialStore, isCommittedCredentialCleanupFailure } from "./credential-store.js";
 import { isUncertainCredentialPersistence, uncertainCredentialPersistenceError } from "./credential-cleanup.js";
 import { validResourceId } from "./canonical-crm-client.js";
@@ -88,6 +89,8 @@ type CliRuntime = Readonly<{
   readMarginReport?: (input: Omit<Parameters<typeof readMarginReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readSalesReport?: (input: Omit<Parameters<typeof readSalesReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readOperatingExpenseReport?: (input: Omit<Parameters<typeof readOperatingExpenseReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  writeExpense?: (input: Omit<Parameters<typeof writeExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  readExpenseProposal?: typeof readExpenseProposal;
   getExpense?: (input: Omit<Parameters<typeof getExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   listExpenses?: (input: Omit<Parameters<typeof listExpenses>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   getExpenseSchedule?: (input: Omit<Parameters<typeof getExpenseSchedule>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -179,6 +182,8 @@ const runtime: CliRuntime = {
   readMarginReport: async (input) => readMarginReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readSalesReport: async (input) => readSalesReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readOperatingExpenseReport: async (input) => readOperatingExpenseReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  writeExpense: async (input) => writeExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  readExpenseProposal,
   getExpense: async (input) => getExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   listExpenses: async (input) => listExpenses({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   getExpenseSchedule: async (input) => getExpenseSchedule({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
@@ -280,6 +285,10 @@ const helpMessage = [
   "       bizyeet payments mark-received status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "       bizyeet expenses list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--status <due|paid|skipped>] [--category <name>] [--currency <ISO>] [--start <YYYY-MM-DD>] [--end <YYYY-MM-DD>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet expenses get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
+  "       bizyeet expenses create preview --input-stdin [--profile <name>]",
+  "       bizyeet expenses update preview <opaque-id> --input-stdin [--profile <name>]",
+  "       bizyeet expenses create|update execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
+  "       bizyeet expenses create|update status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "       bizyeet expenses schedules list [--limit <1-100>] [--cursor <opaque>] [--search <text>] [--fields <name,...>] [--category <name>] [--currency <ISO>] [--frequency <daily|weekly|monthly|quarterly|yearly>] [--active <0|1>] [--sort <field>] [--dir <asc|desc>] [--profile <name>] [--export]",
   "       bizyeet expenses schedules get <opaque-id> [--fields <name,...>] [--profile <name>] [--export]",
   "       bizyeet bookings upcoming [--hours <1-720>] [--profile <name>] [--export]",
@@ -393,6 +402,7 @@ const safeValidationMessages = new Set([
   "Preview changes require piped JSON with --input-stdin.",
   "Quote preview requires piped JSON with --input-stdin.",
   "Record preview requires piped JSON with --input-stdin.",
+  "Expense preview requires piped JSON with --input-stdin.",
   "Use hidden terminal entry, or --receipt-stdin with a pipe.",
   "--limit must be an integer from 1 to 100.", "Cursor is invalid.", "Customer ID is invalid.", "Lead ID is invalid.",
   CRM_SEARCH_LIMIT_MESSAGE, "Requested fields are invalid.",
@@ -646,6 +656,41 @@ const resourceTarget = (args: readonly string[], valueOptions: readonly string[]
   if (id === undefined || (separator >= 0 && positional !== args.length - 1)
     || !validateId(id) || !hasOnlyOptions(options, valueOptions, flags)) return undefined;
   return { id, options };
+};
+
+const expenseWrite = async (operation: ExpenseWriteOperation, args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const [phase, ...options] = args;
+  if (phase !== "preview" && phase !== "execute" && phase !== "status") return invalidInput(`Use expenses ${operation} preview, execute, or status.`);
+  const preview = phase === "preview";
+  const create = preview && operation === "create";
+  const valueFlags = preview ? ["--profile"] : ["--profile", "--idempotency-key"];
+  const inputFlags = preview ? ["--input-stdin"] : phase === "execute" ? ["--receipt-stdin"] : [];
+  const target = create ? undefined : resourceTarget(options, valueFlags, inputFlags);
+  const commandOptions = target?.options ?? options;
+  if ((!create && !target) || !hasOnlyOptions(commandOptions, valueFlags, inputFlags)
+    || inputFlags.some((flag) => commandOptions.filter((value) => value === flag).length > 1)
+    || (preview && !commandOptions.includes("--input-stdin"))) {
+    return invalidInput(preview ? "Expense preview requires piped JSON with --input-stdin."
+      : "Expense execution and status require a preview UUID and --idempotency-key UUID.");
+  }
+  try {
+    const key = preview ? "" : oneOption(commandOptions, "--idempotency-key", "");
+    if (!preview && (!isUuid(target?.id) || !isUuid(key))) return invalidInput("Expense execution and status require a preview UUID and --idempotency-key UUID.");
+    const fields = preview ? await execution.readExpenseProposal?.(operation) : undefined;
+    if (preview && !validExpenseWriteFields(fields, operation)) return invalidInput("Write input is invalid, oversized, cancelled or expired.");
+    const selected = await authenticatedProfile(commandOptions, dependencies);
+    if ("exitCode" in selected) return selected;
+    if (!execution.writeExpense || (phase === "execute" && !execution.readApprovalReceipt)) throw new Error("Expense write runtime unavailable");
+    const session = { credentials: selected.credentials, profile: selected.profile,
+      persistCredentials: (credentials: import("./profile-store.js").StoredCredentials): Promise<void> => dependencies.saveCredentials(selected.name, credentials) };
+    const identity = { preview_id: target?.id ?? "", idempotency_key: key };
+    const invocation: ExpenseWriteInvocation = phase === "preview"
+      ? { operation, phase, input: create ? { record: fields ?? {} } : { resource_id: target?.id ?? "", changes: fields ?? {} } }
+      : phase === "status" ? { operation, phase, input: identity }
+        : { operation, phase, input: { ...identity,
+          approval_receipt: await execution.readApprovalReceipt?.(commandOptions.includes("--receipt-stdin")) ?? "" } };
+    return resourceOutput(await execution.writeExpense({ ...session, command: invocation }));
+  } catch (error) { return requestFailure(error); }
 };
 
 const expenseRead = async (input: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
@@ -1296,6 +1341,7 @@ export const run = async (args: readonly string[], dependencies: CliStorage = st
       return profileFailure(error, "Profile operation failed. Stop concurrent commands, check credential storage and retry.");
     }
   }
+  if (first === "expenses" && (second === "create" || second === "update")) return expenseWrite(second, args.slice(2), dependencies, execution);
   if (first === "expenses" && second === "schedules") return expenseScheduleRead(args.slice(2), dependencies, execution);
   if (first === "expenses") return expenseRead(args.slice(1), dependencies, execution);
   if (first === "bookings" && second === "upcoming") return bookingRead(args.slice(2), dependencies, execution);

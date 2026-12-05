@@ -15,6 +15,7 @@ import { validPaymentSummaryOptions, type PaymentSummaryOptions } from "./paymen
 import { validTaxReportOptions, type TaxReportOptions } from "./tax-report-contract.js";
 import { validPaymentQuery, type PaymentFilters } from "./payment-contract.js";
 import { validExpenseListOptions, type ExpenseListOptions } from "./expense-contract.js";
+import { type ExpenseWriteInvocation } from "./expense-write-response.js";
 import { validExpenseScheduleGetOptions, validExpenseScheduleListOptions, type ExpenseScheduleListOptions } from "./expense-schedule-contract.js";
 import { validBookingSummaryOptions, type BookingSummaryOptions } from "./booking-contract.js";
 import { validCommunicationOptions, validCommunicationResource, type CommunicationResource, type CommunicationOptions } from "./communication-contract.js";
@@ -360,6 +361,10 @@ export const getExpense = async (input: Parameters<typeof getCustomer>[0]): Prom
     || Object.keys(options).some((key) => key !== "fields")) throw new Error("Expense read options are invalid.");
   return invoke({ ...input, operation: (client) => client.get("expenses", input.resourceId, options) });
 };
+
+/** Refresh expiring credentials before dispatch. Only read-only status may be repeated after a 401. */
+export const writeExpense = (input: WriteSession & Readonly<{ command: ExpenseWriteInvocation }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: input.command.phase === "status", operation: (client) => client.writeExpense(input.command) });
 
 /** Read recurring expense schedules without creating or materializing expenses. */
 export const listExpenseSchedules = async (input: WriteSession & Readonly<{ options: ExpenseScheduleListOptions }>): Promise<AgentResult> => {
