@@ -19,7 +19,7 @@ const permittedPermissions: Readonly<Record<string, readonly string[]>> = {
 };
 const deepseekAction = "danielcg-net/deepseek-review-gate@4550be192d53a7c38440d57cea7a407316768fb6";
 const githubScriptAction = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3";
-const trustedReviewCondition = "${{ github.event.pull_request.head.repo.full_name == github.repository }}";
+const trustedReviewCondition = "${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}";
 // A guard-script change must be reviewed together with an intentional hash update.
 const trustedReviewGuardSha256 = "611e26da1b859297834405c52d4528488c78d14c3fbfb204e634b6d1dde5af76";
 const trustedReviewEvents = ["opened", "synchronize", "reopened", "ready_for_review"];

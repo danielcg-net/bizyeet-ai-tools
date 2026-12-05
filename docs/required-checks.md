@@ -25,7 +25,12 @@ checks out no PR code, and gives its SHA-pinned review action only read access t
 contents and write access to PR review comments. A guard rejects the action's
 review-skip markers in PR text and commit messages. External-fork jobs are
 skipped before receiving a runner, token, or provider credential; maintainers
-must review those PRs manually. Do not change this to `pull_request_target`, add
+must review those PRs manually. Pull requests authored by `dependabot[bot]`
+skip the provider-backed review because their separate secret context has no
+provider token. The exemption follows the PR author even on reruns. Maintainers
+review the dependency changes, and all required checks still apply.
+
+Do not change this to `pull_request_target`, add
 a checkout, or send the provider secret to a fork-validation job.
 
 The maintainer must configure `DEEPSEEK_API_KEY` as an Actions secret through
