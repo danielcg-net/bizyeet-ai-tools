@@ -1,3 +1,4 @@
+import { validExpenseWriteFields, type ExpenseWriteFields, type ExpenseWriteOperation } from "./expense-write-response.js";
 import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
 import { validRecordCreateInput, type CreateResource } from "./record-create-response.js";
@@ -78,7 +79,7 @@ export const readChanges = async (): Promise<Readonly<Record<string, string>>> =
   } catch { return invalid(); }
 };
 
-const readProposal = async (subject: "Quote" | "Service"): Promise<Readonly<Record<string, unknown>>> => {
+const readProposal = async (subject: "Quote" | "Service" | "Expense"): Promise<Readonly<Record<string, unknown>>> => {
   if (terminalInput()) throw new Error(`${subject} preview requires piped JSON with --input-stdin.`);
   const deadline = Date.now() + 30_000;
   try {
@@ -104,6 +105,12 @@ export const readQuoteProposal = (): Promise<Readonly<Record<string, unknown>>> 
 
 /** Read one bounded service proposal from an explicit pipe without reflecting private input. */
 export const readServiceProposal = (): Promise<Readonly<Record<string, unknown>>> => readProposal("Service");
+
+/** Read and validate a standalone expense proposal from an explicit pipe. */
+export const readExpenseProposal = async (operation: ExpenseWriteOperation): Promise<ExpenseWriteFields> => {
+  const value = await readProposal("Expense");
+  return validExpenseWriteFields(value, operation) ? value : invalid();
+};
 
 /** Receive one receipt privately. Raw mode is restored on success, failure or cancellation. */
 export const readApprovalReceipt = async (piped: boolean): Promise<string> => {

@@ -12,6 +12,8 @@ import { salesReportResponse, validSalesReportOptions, type SalesReportOptions }
 import { validPaymentQuery } from "./payment-contract.js";
 import { validExpenseListOptions } from "./expense-contract.js";
 import { expenseResponse } from "./expense-response.js";
+import { expenseWriteExecutionResponse, expenseWritePreviewResponse, expenseWriteStatusResponse,
+  validExpenseWriteInvocation, type ExpenseWriteInvocation } from "./expense-write-response.js";
 import { validExpenseScheduleGetOptions, validExpenseScheduleListOptions } from "./expense-schedule-contract.js";
 import { expenseScheduleResponse } from "./expense-schedule-response.js";
 import { validBookingSummaryOptions, type BookingSummaryOptions } from "./booking-contract.js";
@@ -83,6 +85,7 @@ export type ClientDependencies = Readonly<{
   wait?: (milliseconds: number) => Promise<void>;
 }>;
 export type CanonicalCrmClient = Readonly<{
+  writeExpense: (command: ExpenseWriteInvocation) => Promise<CanonicalResult>;
   communications: (resource: CommunicationResource, id: string, options?: CommunicationOptions) => Promise<CanonicalResult>;
   serviceHistory: (id: string, options?: ServiceHistoryOptions) => Promise<CanonicalResult>;
   servicePayments: (id: string, options?: ServicePaymentOptions) => Promise<CanonicalResult>;
@@ -509,6 +512,44 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       return projected && response.status === 200 ? { status: response.status, body: projected } : failure(502, "invalid_response");
     } catch { return failure(503, "request_unavailable"); }
   };
+  const writeExpense = async (command: ExpenseWriteInvocation): Promise<CanonicalResult> => {
+    if (!validExpenseWriteInvocation(command)) return failure(400, "invalid_request");
+    const { phase, operation, input } = command;
+    const isStatus = phase === "status";
+    const isExecute = phase === "execute";
+    const serialized = isStatus ? "" : ((): string => {
+      try { return JSON.stringify(input); } catch { return ""; }
+    })();
+    if (!isStatus && (!serialized || new TextEncoder().encode(serialized).byteLength > 16_384)) return failure(400, "invalid_request");
+    const query = phase === "status"
+      ? new URLSearchParams({ api_version: "v1", preview_id: input.preview_id, idempotency_key: input.idempotency_key })
+      : new URLSearchParams({ api_version: "v1" });
+    try {
+      const token = await dependencies.getAccessToken(origin);
+      if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
+      const response = await (isStatus ? requestRead : request)(`${origin}/api/agent/expenses/${operation}-${phase}?${query.toString()}`, {
+        method: isStatus ? "GET" : "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json",
+          ...(isStatus ? {} : { "Content-Type": "application/json" }) },
+        ...(isStatus ? {} : { body: serialized }), redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+      const body = await boundedResponse(response, 32_768);
+      if (!response.ok) {
+        if (isExecute && response.status >= 500) return failure(response.status, "execution_ambiguous");
+        const error = agentFailure(response.status, body);
+        // Reconciliation uses the original preview and idempotency key. Keep upstream error references private.
+        return { status: response.status, body: { error: {
+          code: error.code, request_id: crypto.randomUUID(), retryable: error.retryable,
+        } } };
+      }
+      const projected = phase === "preview" ? expenseWritePreviewResponse(body, operation, "resource_id" in input ? input.resource_id : null)
+        : phase === "execute" ? expenseWriteExecutionResponse(body, input.preview_id)
+          : expenseWriteStatusResponse(body, operation, input.preview_id);
+      const expectedStatus = isExecute && operation === "create" ? 201 : 200;
+      return projected && response.status === expectedStatus
+        ? { status: response.status, body: projected } : failure(502, isExecute ? "execution_ambiguous" : "invalid_response");
+    } catch { return failure(503, isExecute ? "execution_ambiguous" : "request_unavailable"); }
+  };
   const quoteCreate = async (input: unknown, preview: boolean): Promise<CanonicalResult> => {
     if (!record(input) || (preview
       ? Object.keys(input).length !== 1 || !record(input.quote)
@@ -788,6 +829,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     salesReport,
     list: (resource: ReadResource, options: ListOptions = {}): Promise<CanonicalResult> => read(resource, null, options),
     get: (resource: ReadResource, id: string, options: ReadOptions = {}): Promise<CanonicalResult> => read(resource, id, options),
+    writeExpense,
     previewCustomerUpdate: (input: CustomerUpdatePreview): Promise<CanonicalResult> => write(input, true, "customers"),
     executeCustomerUpdate: (input: CustomerUpdateExecution): Promise<CanonicalResult> => write(input, false, "customers"),
     customerUpdateStatus: (input: CustomerUpdateStatusQuery): Promise<CanonicalResult> => updateStatus(input, "customers"),
