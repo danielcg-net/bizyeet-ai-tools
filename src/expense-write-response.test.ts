@@ -47,6 +47,10 @@ void test("expense results match the canonical audit reference for an uppercase 
   assert.deepEqual(projected?.data, response.data);
   assert.doesNotMatch(JSON.stringify(projected), /private-reference/u);
   assert.equal(expenseWriteExecutionResponse({ ...response, data: { ...response.data, audit_reference: idempotency_key } }, id), undefined);
+  assert.equal(validExpenseWriteFields({ paid_on: "" }, "update"), true);
+  assert.equal(expenseWriteExecutionResponse({ ...response, data: {
+    ...response.data, resource: { ...resource, paid_on: "" },
+  } }, id), undefined);
 });
 
 void test("expense execute preserves canonical rejections and reconciles an unexpected success status", async () => {

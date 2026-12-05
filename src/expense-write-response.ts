@@ -65,7 +65,7 @@ const metadata = (body: Readonly<Record<string, unknown>>): Readonly<Record<stri
 
 const exactRecord = (value: unknown): Readonly<Record<string, unknown>> | undefined => {
   if (!record(value) || !fields.every((field) => Object.hasOwn(value, field) && valueAllowed(field, value[field]))
-    || typeof value.amount !== "string" || !/\.\d{2}$/u.test(value.amount)) return undefined;
+    || value.paid_on === "" || typeof value.amount !== "string" || !/\.\d{2}$/u.test(value.amount)) return undefined;
   return Object.fromEntries(fields.map((field) => [field, value[field]]));
 };
 
