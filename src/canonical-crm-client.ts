@@ -8,6 +8,7 @@ import { validTaxReportOptions, taxReportDefaultFields, type TaxReportOptions } 
 import { taxReportResponse } from "./tax-report-response.js";
 import { marginReportDefaultFields, marginReportEvidenceFields, validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
 import { marginReportResponse } from "./margin-report-response.js";
+import { salesReportResponse, validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validPaymentQuery } from "./payment-contract.js";
 import { validExpenseListOptions } from "./expense-contract.js";
 import { expenseResponse } from "./expense-response.js";
@@ -26,6 +27,8 @@ import { serviceCreateExecutionResponse, serviceCreatePreviewResponse, serviceCr
 import { serviceUpdateExecutionResponse, serviceUpdatePreviewResponse, serviceUpdateStatusResponse } from "./service-update-response.js";
 import { serviceTransitionExecutionResponse, serviceTransitionPreviewResponse, serviceTransitionStatusResponse } from "./service-transition-response.js";
 import { serviceDeliveryExecutionResponse, serviceDeliveryPreviewResponse, serviceDeliveryStatusResponse } from "./service-delivery-response.js";
+import { serviceDepositExecutionResponse, serviceDepositFailureCode, serviceDepositPreviewResponse, serviceDepositRequestReference,
+  serviceDepositStatusResponse, validServiceDepositPreview, type ServiceDepositPreview } from "./service-deposit-response.js";
 import { validQuoteReadFields } from "./quote-read-contract.js";
 import { quoteResponse } from "./quote-response.js";
 import { quoteCreateExecutionResponse, quoteCreatePreviewResponse, quoteCreateStatusResponse,
@@ -91,6 +94,7 @@ export type CanonicalCrmClient = Readonly<{
   bookingCapabilities: () => Promise<CanonicalResult>;
   taxReport: (options?: TaxReportOptions) => Promise<CanonicalResult>;
   marginReport: (options?: MarginReportOptions) => Promise<CanonicalResult>;
+  salesReport: (options?: SalesReportOptions) => Promise<CanonicalResult>;
   list: (resource: ReadResource, options?: ListOptions) => Promise<CanonicalResult>;
   get: (resource: ReadResource, id: string, options?: ReadOptions) => Promise<CanonicalResult>;
   previewCustomerUpdate: (input: CustomerUpdatePreview) => Promise<CanonicalResult>;
@@ -132,6 +136,9 @@ export type CanonicalCrmClient = Readonly<{
   previewServiceDelivery: (input: QuoteAcceptPreview) => Promise<CanonicalResult>;
   executeServiceDelivery: (input: CustomerUpdateExecution) => Promise<CanonicalResult>;
   serviceDeliveryStatus: (input: CustomerUpdateStatusQuery) => Promise<CanonicalResult>;
+  previewServiceDeposit: (input: ServiceDepositPreview) => Promise<CanonicalResult>;
+  executeServiceDeposit: (input: CustomerUpdateExecution) => Promise<CanonicalResult>;
+  serviceDepositStatus: (input: CustomerUpdateStatusQuery) => Promise<CanonicalResult>;
 }>;
 
 const record = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -141,6 +148,18 @@ const failure = (status: number, code: string): CanonicalResult => ({ status, bo
 const recordCreateFailure = (status: number, body: unknown): CanonicalResult => {
   const error = agentFailure(status, body);
   return {status, body: {error: {code: error.code, request_id: error.requestId, retryable: error.retryable}}};
+};
+const containsDepositSecret = (body: Readonly<Record<string, unknown>> | string, secrets: readonly string[]): boolean => {
+  const serialized = JSON.stringify(body);
+  return secrets.some((secret) => secret.length > 0 && serialized.includes(JSON.stringify(secret).slice(1, -1)));
+};
+const depositFailure = (status: number, body: unknown, executing: boolean, secrets: readonly string[]): CanonicalResult => {
+  const error = record(body) && record(body.error) ? body.error : {};
+  const code = serviceDepositFailureCode(error.code, executing);
+  const requestId = serviceDepositRequestReference(error.request_id);
+  const request_id = containsDepositSecret(requestId, secrets) ? serviceDepositRequestReference(undefined) : requestId;
+  return { status: code === "execution_ambiguous" ? 503 : status, body: { error: { code, request_id,
+    retryable: !executing && (typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500) } } };
 };
 const utcTimestamp = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T[0-2]\d:[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|\+00:00)$/iu.test(value)) return false;
@@ -372,6 +391,12 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     const parameters = new URLSearchParams([["api_version", "v1"], ...Object.entries(transport as Readonly<Record<string, unknown>>)
       .filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.join(",") : String(value)])]);
     return reportRead("/api/agent/reports/margin", parameters, (body) => marginReportResponse(body, options));
+  };
+  const salesReport = async (options: SalesReportOptions = {}): Promise<CanonicalResult> => {
+    if (!validSalesReportOptions(options)) return failure(400, "invalid_request");
+    const parameters = new URLSearchParams([["api_version", "v1"], ...Object.entries(options as Readonly<Record<string, unknown>>)
+      .filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])]);
+    return reportRead("/api/agent/reports/sales", parameters, (body) => salesReportResponse(body, options));
   };
   const write = async (input: CustomerUpdatePreview | CustomerUpdateExecution, preview: boolean, resource: CrmResource): Promise<CanonicalResult> => {
     if (!record(input)) return failure(400, "invalid_request");
@@ -739,6 +764,53 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       return projected && response.status === 200 ? { status: 200, body: projected } : failure(502, "invalid_response");
     } catch { return failure(503, "request_unavailable"); }
   };
+  const serviceDepositPost = async (input: unknown, preview: boolean): Promise<CanonicalResult> => {
+    const proposal = preview && validServiceDepositPreview(input) ? input : undefined;
+    const approval = !preview && record(input) && Object.keys(input).length === 3
+      && ["preview_id", "idempotency_key", "approval_receipt"].every((key) => Object.hasOwn(input, key)) && uuid(input.preview_id) && uuid(input.idempotency_key)
+      && typeof input.approval_receipt === "string" && /^[A-Za-z0-9_-]{43}$/u.test(input.approval_receipt)
+      ? { preview_id: input.preview_id, approval_receipt: input.approval_receipt, idempotency_key: input.idempotency_key } : undefined;
+    const payload = proposal ? { resource_id: proposal.resource_id, deposit_amount: proposal.deposit_amount,
+      due_at: proposal.due_at, due_text: proposal.due_text, memo: proposal.memo } : approval;
+    if (!payload) return failure(400, "invalid_request");
+    const serialized = JSON.stringify(payload);
+    if (new TextEncoder().encode(serialized).byteLength > 16_384) return failure(400, "invalid_request");
+    try {
+      const token = await dependencies.getAccessToken(origin);
+      if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
+      const secrets = approval ? [token, approval.approval_receipt] : [token];
+      const response = await request(`${origin}/api/agent/services/deposit-${preview ? "preview" : "execute"}?api_version=v1`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+        body: serialized, redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+      const body = await boundedResponse(response, 32_768).catch(() => undefined);
+      // An unrecognized or invalid execute reply cannot establish absence of effects.
+      if (!response.ok) return depositFailure(response.status, body, !preview, secrets);
+      const projected = proposal && response.status === 200 ? serviceDepositPreviewResponse(body, proposal)
+        : approval ? serviceDepositExecutionResponse(body, approval.preview_id, response.status) : undefined;
+      return projected && !containsDepositSecret(projected, secrets) ? { status: response.status, body: projected }
+        : failure(502, preview ? "invalid_response" : "execution_ambiguous");
+    } catch { return failure(503, preview ? "request_unavailable" : "execution_ambiguous"); }
+  };
+  const serviceDepositStatus = async (input: CustomerUpdateStatusQuery): Promise<CanonicalResult> => {
+    if (!record(input) || Object.keys(input).length !== 2 || !Object.hasOwn(input, "preview_id") || !Object.hasOwn(input, "idempotency_key")
+      || !uuid(input.preview_id) || !uuid(input.idempotency_key)) return failure(400, "invalid_request");
+    try {
+      const token = await dependencies.getAccessToken(origin);
+      if (!token || /\s/u.test(token)) return failure(401, "authorization_required");
+      const parameters = new URLSearchParams({ api_version: "v1", preview_id: input.preview_id, idempotency_key: input.idempotency_key });
+      const response = await requestRead(`${origin}/api/agent/services/deposit-status?${parameters.toString()}`, {
+        method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+      const body = await boundedResponse(response, 32_768).catch(() => undefined);
+      if (!response.ok) return depositFailure(response.status, body, false, [token]);
+      const projected = serviceDepositStatusResponse(body, input.preview_id);
+      return projected && response.status === 200 && !containsDepositSecret(projected, [token])
+        ? { status: response.status, body: projected } : failure(502, "invalid_response");
+    } catch { return failure(503, "request_unavailable"); }
+  };
+
   return Object.freeze({
     communications,
     serviceHistory,
@@ -748,6 +820,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     bookingCapabilities,
     taxReport,
     marginReport,
+    salesReport,
     list: (resource: ReadResource, options: ListOptions = {}): Promise<CanonicalResult> => read(resource, null, options),
     get: (resource: ReadResource, id: string, options: ReadOptions = {}): Promise<CanonicalResult> => read(resource, id, options),
     writeExpense,
@@ -790,5 +863,8 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
     previewServiceDelivery: (input: QuoteAcceptPreview): Promise<CanonicalResult> => serviceLifecycle(input, true, "deliver"),
     executeServiceDelivery: (input: CustomerUpdateExecution): Promise<CanonicalResult> => serviceLifecycle(input, false, "deliver"),
     serviceDeliveryStatus: (input: CustomerUpdateStatusQuery): Promise<CanonicalResult> => serviceLifecycleStatus(input, "deliver"),
+    previewServiceDeposit: (input: ServiceDepositPreview): Promise<CanonicalResult> => serviceDepositPost(input, true),
+    executeServiceDeposit: (input: CustomerUpdateExecution): Promise<CanonicalResult> => serviceDepositPost(input, false),
+    serviceDepositStatus,
   });
 };

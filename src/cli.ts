@@ -21,6 +21,8 @@ import { previewServiceCreate, executeServiceCreate, serviceCreateStatus } from 
 import { previewServiceUpdate, executeServiceUpdate, serviceUpdateStatus } from "./agent-client.js";
 import { previewServiceTransition, executeServiceTransition, serviceTransitionStatus } from "./agent-client.js";
 import { previewServiceDelivery, executeServiceDelivery, serviceDeliveryStatus } from "./agent-client.js";
+import { previewServiceDeposit, executeServiceDeposit, serviceDepositStatus } from "./agent-client.js";
+import { validServiceDepositTerms } from "./service-deposit-response.js";
 import { readServiceHistory, readServicePayments } from "./agent-client.js";
 import { validServiceHistoryOptions } from "./service-history-contract.js";
 import { validServicePaymentOptions } from "./service-payment-contract.js";
@@ -41,7 +43,8 @@ import { receivedPaymentSummary } from "./agent-client.js";
 import { validPaymentSummaryOptions } from "./payment-summary-contract.js";
 import { readTaxReport } from "./agent-client.js";
 import { validTaxReportOptions, type TaxReportOptions } from "./tax-report-contract.js";
-import { readMarginReport } from "./agent-client.js";
+import { readMarginReport, readSalesReport } from "./agent-client.js";
+import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
 import { validBookingSummaryOptions } from "./booking-contract.js";
 import { getQuote, listQuotes, getService, listServices, getCatalogItem, listCatalog } from "./agent-client.js";
@@ -81,6 +84,7 @@ type CliRuntime = Readonly<{
   bookingCapabilities?: (input: Omit<Parameters<typeof bookingCapabilities>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readTaxReport?: (input: Omit<Parameters<typeof readTaxReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readMarginReport?: (input: Omit<Parameters<typeof readMarginReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  readSalesReport?: (input: Omit<Parameters<typeof readSalesReport>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   writeExpense?: (input: Omit<Parameters<typeof writeExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readExpenseProposal?: typeof readExpenseProposal;
   getExpense?: (input: Omit<Parameters<typeof getExpense>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
@@ -130,6 +134,9 @@ type CliRuntime = Readonly<{
   previewServiceDelivery?: (input: Omit<Parameters<typeof previewServiceDelivery>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   executeServiceDelivery?: (input: Omit<Parameters<typeof executeServiceDelivery>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   serviceDeliveryStatus?: (input: Omit<Parameters<typeof serviceDeliveryStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  previewServiceDeposit?: (input: Omit<Parameters<typeof previewServiceDeposit>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  executeServiceDeposit?: (input: Omit<Parameters<typeof executeServiceDeposit>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
+  serviceDepositStatus?: (input: Omit<Parameters<typeof serviceDepositStatus>[0], "fetcher" | "metadata" | "now">) => Promise<AgentResult>;
   readChanges?: typeof readChanges;
   readQuoteProposal?: typeof readQuoteProposal;
   readRecordProposal?: typeof readRecordProposal;
@@ -166,6 +173,7 @@ const runtime: CliRuntime = {
   bookingCapabilities: async (input) => bookingCapabilities({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readTaxReport: async (input) => readTaxReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readMarginReport: async (input) => readMarginReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  readSalesReport: async (input) => readSalesReport({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   writeExpense: async (input) => writeExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   readExpenseProposal,
   getExpense: async (input) => getExpense({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
@@ -221,6 +229,9 @@ const runtime: CliRuntime = {
   previewServiceDelivery: async (input) => previewServiceDelivery({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   executeServiceDelivery: async (input) => executeServiceDelivery({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   serviceDeliveryStatus: async (input) => serviceDeliveryStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  previewServiceDeposit: async (input) => previewServiceDeposit({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  executeServiceDeposit: async (input) => executeServiceDeposit({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
+  serviceDepositStatus: async (input) => serviceDepositStatus({ ...input, fetcher: fetch, now: Date.now, metadata: () => discoverOAuth(new URL(input.profile.issuer), fetch) }),
   checkIdentity: async (input) => {
     const metadata = (): ReturnType<typeof discoverOAuth> => discoverOAuth(new URL(input.profile.issuer), fetch);
     return checkIdentity({ ...input, fetcher: fetch, metadata, now: Date.now });
@@ -309,6 +320,9 @@ const helpMessage = [
   "       bizyeet services deliver preview <service-id> [--profile <name>]",
   "       bizyeet services deliver execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
   "       bizyeet services deliver status <preview-id> --idempotency-key <uuid> [--profile <name>]",
+  "       bizyeet services deposit preview <service-id> --input-stdin [--profile <name>]",
+  "       bizyeet services deposit execute <preview-id> --idempotency-key <uuid> [--receipt-stdin] [--profile <name>]",
+  "       bizyeet services deposit status <preview-id> --idempotency-key <uuid> [--profile <name>]",
   "Quote acceptance can create a service, promote a lead, and trigger configured email; only the signed-in dashboard can approve it.",
   "Quote decline changes only the quote lifecycle; it creates no service, payment, or customer communication and requires dashboard approval.",
   "Service creation may send configured email or a calendar invite; inspect the dashboard preview before approval.",
@@ -319,6 +333,7 @@ const helpMessage = [
   "Summary custom dates are inclusive in the tenant timezone; currency groups are never combined. This is gross collected receipts, not net revenue.",
   "       bizyeet reports taxes [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--authority <code>] [--province <code>] [--currency <code>] [--entry-type <collected|reversal|adjustment>] [--page <number>] [--limit <1-100>] [--fields <csv>] [--profile <name>] [--export]",
   "       bizyeet reports margin [--kind <completed_services|active_services|sent_quotes>] [--range <today|7d|30d|month|last_month|ytd|custom>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--page <number>] [--limit <1-50>] [--fields <csv>] [--profile <name>] [--export]",
+  "       bizyeet reports sales [--mode <cohort|activity>] [--start-date <YYYY-MM-DD>] [--end-date <YYYY-MM-DD>] [--currency <ISO>] [--dir <asc|desc>] [--limit <1-100>] [--cursor <opaque>] [--profile <name>] [--export]",
   "Tax reports require reports.read and tenant-admin access. Month is month-to-date; totals remain in separate currencies and are not filing-ready.",
   "Margin reports require reports.read and tenant-admin access. Missing costs are not zero; totals remain in separate currencies.",
   "       bizyeet --version",
@@ -873,6 +888,35 @@ const marginRead = async (args: readonly string[], dependencies: CliStorage, exe
   } catch (error) { return requestFailure(error); }
 };
 
+const salesReadOptions = (args: readonly string[]): SalesReportOptions | undefined => {
+  try {
+    const mapping = { "--mode": "mode", "--start-date": "start_date", "--end-date": "end_date", "--dir": "sort_dir",
+      "--currency": "currency", "--limit": "page_size", "--cursor": "cursor" };
+    if (!hasOnlyOptions(args, [...Object.keys(mapping), "--profile"], ["--export"])
+      || args.filter((arg) => arg === "--export").length > 1) return undefined;
+    const entries = Object.entries(mapping).flatMap(([flag, key]): readonly (readonly [string, unknown])[] => {
+      const value = oneOption(args, flag);
+      if (!value) return [];
+      return [[key, key === "page_size" ? /^[1-9]\d*$/u.test(value) ? Number(value) : null : value]];
+    });
+    const options = { ...Object.fromEntries(entries), ...(args.includes("--export") ? { export: true } : {}) };
+    return validSalesReportOptions(options) ? options : undefined;
+  } catch { return undefined; }
+};
+
+const salesRead = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const options = salesReadOptions(args);
+  if (!options) return invalidInput("Sales report options are invalid.");
+  try {
+    const authenticated = await authenticatedProfile(args, dependencies);
+    if ("exitCode" in authenticated) return authenticated;
+    if (!execution.readSalesReport) return unsupportedCommand("reports sales");
+    const persistCredentials: PersistCredentials = (credentials) => dependencies.saveCredentials(authenticated.name, credentials);
+    return await readOutput(await execution.readSalesReport({ credentials: authenticated.credentials, profile: authenticated.profile,
+      options, persistCredentials }), options.export === true, execution);
+  } catch (error) { return requestFailure(error); }
+};
+
 const crmRead = async (resource: "customers" | "leads" | "payments" | "services" | "quotes" | "catalog", args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
   const [command, ...options] = args;
   if ((resource === "customers" || resource === "leads") && command === "create") return recordCreate(resource, options, dependencies, execution);
@@ -881,6 +925,7 @@ const crmRead = async (resource: "customers" | "leads" | "payments" | "services"
   if (resource === "quotes" && (command === "create" || command === "update" || command === "accept" || command === "decline")) return quoteWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "create" || command === "update")) return serviceWrite(command, options, dependencies, execution);
   if (resource === "services" && (command === "transition" || command === "deliver")) return serviceLifecycleWrite(command, options, dependencies, execution);
+  if (resource === "services" && command === "deposit") return serviceDepositWrite(options, dependencies, execution);
   try {
     if (beforeSeparator(options).filter((option) => option === "--export").length > 1) return invalidInput("Use --export only once.");
     const listOptions = command === "list" ? crmListOptions(resource, options) : undefined;
@@ -1150,6 +1195,45 @@ const serviceLifecycleWrite = async (action: "transition" | "deliver", args: rea
   } catch (error) { return requestFailure(error); }
 };
 
+const serviceDepositWrite = async (args: readonly string[], dependencies: CliStorage, execution: CliRuntime): Promise<CliResult> => {
+  const [mode, ...targetArgs] = args;
+  if (mode !== "preview" && mode !== "execute" && mode !== "status") return invalidInput("Use services deposit preview, execute, or status.");
+  const target = resourceTarget(targetArgs, mode === "preview" ? ["--profile"] : ["--profile", "--idempotency-key"],
+    mode === "preview" ? ["--input-stdin"] : mode === "execute" ? ["--receipt-stdin"] : []);
+  if (!target) return invalidInput("Service deposit commands require one service or preview ID and supported options.");
+  const { id, options } = target;
+  if (valuesFor(options, "--profile").length > 1) return invalidInput("Use --profile only once.");
+  const keys = valuesFor(options, "--idempotency-key");
+  const key = keys[0];
+  if (mode === "preview" && options.filter((value) => value === "--input-stdin").length !== 1) {
+    return invalidInput("Deposit preview requires piped JSON with --input-stdin.");
+  }
+  if (mode !== "preview" && (!isUuid(id) || keys.length !== 1 || !isUuid(key))) {
+    return invalidInput("Deposit execution and status require a preview UUID and one --idempotency-key UUID.");
+  }
+  if (options.filter((value) => value === "--receipt-stdin").length > 1) return invalidInput("Use --receipt-stdin only once.");
+  try {
+    const selected = await authenticatedProfile(options, dependencies);
+    if ("exitCode" in selected) return selected;
+    const session = { credentials: selected.credentials, profile: selected.profile,
+      persistCredentials: (credentials: import("./profile-store.js").StoredCredentials): Promise<void> => dependencies.saveCredentials(selected.name, credentials) };
+    if (mode === "preview") {
+      if (!execution.previewServiceDeposit || !execution.readChanges) throw new Error("Service deposit preview runtime unavailable");
+      const terms = await execution.readChanges();
+      if (!validServiceDepositTerms(terms)) return invalidInput("Deposit preview requires a valid exact CAD amount, due date, due text and memo.");
+      return resourceOutput(await execution.previewServiceDeposit({ ...session, proposal: { ...terms, resource_id: id } }));
+    }
+    const query = { preview_id: id, idempotency_key: key ?? "" };
+    if (mode === "status") {
+      if (!execution.serviceDepositStatus) throw new Error("Service deposit status runtime unavailable");
+      return resourceOutput(await execution.serviceDepositStatus({ ...session, query }));
+    }
+    if (!execution.executeServiceDeposit || !execution.readApprovalReceipt) throw new Error("Service deposit execution runtime unavailable");
+    return resourceOutput(await execution.executeServiceDeposit({ ...session, approval: { ...query,
+      approval_receipt: await execution.readApprovalReceipt(options.includes("--receipt-stdin")) } }));
+  } catch (error) { return requestFailure(error); }
+};
+
 /** Resolves a CLI invocation without printing OAuth credentials or mutating user input. */
 export const run = async (args: readonly string[], dependencies: CliStorage = storage, execution: CliRuntime = runtime, onVerification: (device: DeviceAuthorization) => void = () => undefined): Promise<CliResult> => {
   const optionArgs = beforeSeparator(args);
@@ -1186,6 +1270,7 @@ export const run = async (args: readonly string[], dependencies: CliStorage = st
   if (first === "bookings" && second === "capabilities") return bookingCapabilityRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "taxes") return taxRead(args.slice(2), dependencies, execution);
   if (first === "reports" && second === "margin") return marginRead(args.slice(2), dependencies, execution);
+  if (first === "reports" && second === "sales") return salesRead(args.slice(2), dependencies, execution);
   if (first === "payments" && second === "received-summary") return summaryRead(args.slice(2), dependencies, execution);
   if (validCommunicationResource(first) && second === "communications") return communicationRead(first, args.slice(2), dependencies, execution);
   if (first === "services" && second === "history") return serviceHistoryRead(args.slice(2), dependencies, execution);

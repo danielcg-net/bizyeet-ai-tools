@@ -3,6 +3,7 @@ import { isCommittedCredentialCleanupFailure } from "./credential-store.js";
 import { isUncertainCredentialPersistence, uncertainCredentialPersistenceError } from "./credential-cleanup.js";
 import { validOAuthScope } from "./oauth-scope.js";
 import { validMarginReportOptions, type MarginReportOptions } from "./margin-report-contract.js";
+import { validSalesReportOptions, type SalesReportOptions } from "./operational-sales-report.js";
 import type { Profile, StoredCredentials } from "./profile-store.js";
 import { createCanonicalCrmClient, validResourceId, type CanonicalCrmClient, type ListOptions, type ReadOptions, type CustomerUpdatePreview, type CustomerUpdateExecution, type CustomerUpdateStatusQuery, type RecordCreatePreview, type LeadPromotionPreview, type QuoteCreatePreview, type QuoteUpdatePreview, type ServiceCreatePreview, type ServiceUpdatePreview, type ServiceTransitionPreview } from "./canonical-crm-client.js";
 import { agentFailure } from "./agent-error.js";
@@ -22,6 +23,7 @@ import { validServiceHistoryOptions, type ServiceHistoryOptions } from "./servic
 import { validServicePaymentOptions, type ServicePaymentOptions } from "./service-payment-contract.js";
 import { validQuoteReadFields } from "./quote-read-contract.js";
 import { validCatalogReadFields } from "./catalog-read-contract.js";
+import type { ServiceDepositPreview } from "./service-deposit-response.js";
 
 export type CustomerListOptions = Readonly<{
   cursor?: string;
@@ -210,6 +212,12 @@ export const readTaxReport = async (input: Omit<Parameters<typeof receivedPaymen
 export const readMarginReport = async (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "options"> & Readonly<{ options: MarginReportOptions }>): Promise<AgentResult> => {
   if (!validMarginReportOptions(input.options)) throw new Error("Margin report options are invalid.");
   return invoke({ ...input, operation: (client) => client.marginReport(input.options) });
+};
+
+/** Read the authorized native Sales report through the existing OAuth profile. */
+export const readSalesReport = async (input: Omit<Parameters<typeof receivedPaymentSummary>[0], "options"> & Readonly<{ options: SalesReportOptions }>): Promise<AgentResult> => {
+  if (!validSalesReportOptions(input.options)) throw new Error("Sales report options are invalid.");
+  return invoke({ ...input, operation: (client) => client.salesReport(input.options) });
 };
 
 /** Lists at most 100 contract-defined customer records without accepting arbitrary paths or query keys. */
@@ -519,3 +527,15 @@ export const executeServiceDelivery = (input: WriteSession & Readonly<{ approval
 /** Reconcile delivery through the stored read-only status endpoint. */
 export const serviceDeliveryStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
   invoke({ ...input, operation: (client) => client.serviceDeliveryStatus(input.query) });
+
+/** Prepare an exact deposit preview without repeating the write request. */
+export const previewServiceDeposit = (input: WriteSession & Readonly<{ proposal: ServiceDepositPreview }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.previewServiceDeposit(input.proposal) });
+
+/** Submit one trusted receipt for the approved deposit, with no automatic POST retry. */
+export const executeServiceDeposit = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
+  invoke({ ...input, retryUnauthorized: false, operation: (client) => client.executeServiceDeposit(input.approval) });
+
+/** Reconcile a deposit through the read-only journal endpoint. */
+export const serviceDepositStatus = (input: WriteSession & Readonly<{ query: CustomerUpdateStatusQuery }>): Promise<AgentResult> =>
+  invoke({ ...input, operation: (client) => client.serviceDepositStatus(input.query) });

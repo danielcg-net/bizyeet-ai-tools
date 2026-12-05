@@ -2,19 +2,15 @@
 
 Public CLI, shared API contracts, schemas, and Codex guidance for tenant-authorized BizYeet AI agents.
 
-The `@bizyeet/cli@0.1.0-beta.1` candidate uses the proposed `cli-v0.1.0-beta.1` tag and dedicated `release-cli.yml` workflow. [Bootstrap and publisher setup evidence](docs/release-readiness.md) does not approve or prove beta publication. Package
-availability is established by a matching npm version and GitHub prerelease,
-not source metadata; verify both before installing. See
+The proposed release for `@bizyeet/cli@0.1.0-beta.2` uses
+`cli-v0.1.0-beta.2` and the dedicated `release-cli.yml` workflow. Verify the
+matching npm version and GitHub prerelease before installing. See
 [exact-version installation, upgrade and compatibility](https://github.com/danielcg-net/bizyeet-ai-tools/blob/main/docs/installation.md)
-and the [candidate changelog](CHANGELOG.md). The beta subset is local CLI
-version/help/diagnostics, OAuth setup and bounded customer/lead reads where the
-authenticated server advertises the required capability and scope. Live acceptance is not established by this README; consult the exact release
-evidence before business use. Other packaged commands are
-capability-dependent previews until their exact combinations have acceptance
-evidence. The hosted MCP runtime is independently deployed; this package does
-not contain a standalone MCP server executable. Companion `docs/` and `skills/`
-guidance is maintained in the official source repository; it is not installed
-by the npm package.
+and the [candidate changelog](CHANGELOG.md) for commands, scopes and remaining
+acceptance gates. Current server capabilities and live tenant permissions
+govern business operations. The hosted MCP runtime is deployed independently.
+The official source repository hosts the companion guidance in `docs/` and
+`skills/`, which users install separately from the CLI.
 
 The shared `createCanonicalCrmClient` transport is available for CLI/MCP adapters
 after their OAuth flow obtains a resource-bound access token. It calls only the
@@ -37,10 +33,11 @@ signing material.
 
 Requires Node.js 24 or newer.
 
-The build uses TypeScript 7 through the `@typescript/native` npm alias. The
-`typescript` alias supplies the TypeScript 6 compatibility API for ESLint and
-the routing checker. Keep both aliases: TypeScript 7 does not expose the API
-these tools use. See Microsoft's
+The `typescript-build` npm alias supplies the stable TypeScript 7 `tsc`
+executable. The `typescript` alias supplies the TypeScript 6 compatibility API
+for ESLint and the routing checker. Keep both aliases. TypeScript ESLint uses
+the `@typescript/native` alias for its experimental TypeScript 7.1 parser.
+See Microsoft's
 [side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
 
 ```sh
@@ -493,6 +490,29 @@ fields require explicit `--fields`. The client strips unrequested row fields and
 never treats a provider error as an empty report. This source command is not a
 package release or evidence of a live tenant read.
 
+## Operational Sales reports
+
+Read Service commitments or event-dated payment activity with a report-admin
+profile that has `reports.read` and `customers.read`. Payment details and
+financial totals also require `payments.read` and the live payments action.
+
+```bash
+bizyeet reports sales --mode cohort --start-date 2026-10-01 --end-date 2026-10-31 --currency CAD
+bizyeet reports sales --mode activity --start-date 2026-10-01 --end-date 2026-10-31 --limit 25
+bizyeet reports sales --mode cohort --start-date 2026-10-01 --end-date 2026-10-31 --export
+```
+
+The cohort selects Services by their tenant-local commitment date and groups
+accepted subtotals by original currency. Authorized financial totals in a
+cohort cover the lifetime of those selected commitments. Activity uses each
+event's own date and groups amounts by event currency. Both modes return the
+server's exact UTC range boundaries and the tenant timezone.
+
+Pass `--cursor` with the same filters and page size to continue a report.
+`--export` requests the complete bounded report and saves a private JSON file.
+It supports up to 1,000 rows and 1 MiB and cannot be combined with `--cursor`
+or `--limit`. The output identifies Services and events with opaque IDs.
+
 ## Received-payment summaries
 
 Servers with the received-summary contract deployed support:
@@ -752,6 +772,25 @@ hidden prompt or private `--receipt-stdin` pipe. Never repeat the execute POST
 with a new key after uncertainty; query read-only `status` with the original
 key. This source command is not a package release or a live tenant canary.
 
+## Request a Service deposit
+
+Use `services deposit preview`, `execute`, and `status` with an authorized
+profile that has both `payments.write` and `mail.send`. The server also checks
+live permissions and capability. Send the amount, due terms and memo to preview
+as JSON through `--input-stdin`. A signed-in human reviews the exact amount
+and currency, email and pending-payment effect in the dashboard approval.
+
+```sh
+bizyeet services deposit preview "$SERVICE_ID" --input-stdin < deposit.json
+bizyeet services deposit execute "$PREVIEW_ID" --idempotency-key "$EXECUTION_KEY"
+bizyeet services deposit status "$PREVIEW_ID" --idempotency-key "$EXECUTION_KEY"
+```
+
+Preview creates no payment and sends no email. Provide the human-approved
+receipt through the hidden prompt or a private `--receipt-stdin` pipe. Query
+read-only status with the original preview ID and execution key after an
+uncertain result. Use the reported mail and payment facts for reconciliation.
+
 ## Lead update contract (not yet released)
 
 The draft CLI also includes `leads update preview`, `leads update execute`, and
@@ -768,14 +807,13 @@ server-proposed saved values, including preserved defaults and null values,
 before approving. Lead edits cannot convert a lead to a customer or send a
 message. Conversion remains outside this implemented surface.
 
-## Draft customer and lead creation (source command, not yet released)
+## Approved customer and lead creation
 
-The source CLI includes create-only `customers create` and `leads create`
-preview, execute, and status commands. The matching server capability is
-separately gated and must be deployed and enabled before use. Source availability
-is not a release or production-availability claim. These commands require an
-explicit `customers.write` grant, a signed-in human dashboard approval, and one
-original UUID idempotency key; they never fall back to provider-specific routes.
+The CLI includes create-only `customers create` and `leads create`
+preview, execute, and status commands. Use them only with the enabled native CRM
+capability, live permissions and an explicit `customers.write` grant.
+Execution requires signed-in human dashboard approval and the original UUID
+idempotency key.
 
 Supply a bounded JSON object with `business` and `email` through a private pipe.
 For example, `record.json` might contain
@@ -785,7 +823,7 @@ the proposal. The response uses the same opaque UUID as `preview_id` and
 `resource_id`. The CLI checks the proposed values against the submitted record
 before showing the approval path.
 
-The draft CLI supports a bounded email input subset: at most 320 characters,
+The CLI supports a bounded email input subset: at most 320 characters,
 one `@`, a dotted domain and no whitespace. Unicode local/domain text and quoted
 local text without whitespace are accepted by this local shape check;
 whitespace-bearing quoted addresses are outside this subset. This is not a
@@ -804,9 +842,9 @@ original outcome without a receipt or mutation. An uncertain execution must be
 reconciled using that same preview ID and key; do not submit a new key or a
 replacement create. No conversion, quote, message, or outbound send is implied.
 
-## Draft lead promotion (source command, not yet released)
+## Approved lead promotion
 
-The opt-in source CLI includes `leads promote preview`, `execute`, and `status`.
+The CLI includes `leads promote preview`, `execute`, and `status`.
 It requires a separate `leads.promote` OAuth grant, an enabled server capability,
 and exact dashboard human approval. Deployment, enablement and live acceptance
 must be verified independently before use. The

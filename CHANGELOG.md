@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.1.0-beta.2] - 2026-12-01
+
+- Add `bizyeet reports sales --mode cohort` and `--mode activity` for Service
+  commitments and event-dated payment activity. The server requires
+  `reports.read`, `customers.read`, and live report-admin and Service permissions.
+  Payment details and financial totals also require `payments.read` and live
+  payments permission. Reports preserve tenant-local dates and separate currencies.
+  Exports are limited to 1,000 rows and 1 MiB. Catalog sales and subscription
+  agreements remain outside this report's OAuth surface.
+- Add `bizyeet services deposit preview`, `execute`, and `status` for a Service
+  deposit request. The server requires both `payments.write` and `mail.send`
+  with live permissions. Execution requires human approval of the exact
+  proposal, including amount and currency, and can send a deposit-request email
+  and create a pending payment. Status reads the original outcome using the
+  original preview ID and idempotency key. It reports mail acceptance and
+  payment creation separately so uncertain outcomes can be reconciled.
+- Add create-only `bizyeet customers create` and `bizyeet leads create`
+  `preview`, `execute`, and `status` commands under `customers.write`.
+  Add `bizyeet leads promote preview`, `execute`, and `status` under
+  `leads.promote`. Promotion creates and links one new customer and marks
+  the lead Won. These commands require the enabled native CRM capability,
+  live permissions and exact human approval before execution. The approval
+  flows bind to opaque preview IDs and retain the original idempotency key.
+  Alternate CRM provider write parity and live tenant acceptance remain open.
+- Return a same-tenant `/booking` handoff from `bizyeet bookings capabilities`
+  when the authenticated server provides one. This command and
+  `bizyeet bookings upcoming` use `bookings.read` and require live booking
+  permission. The handoff returns the tenant booking URL for human use.
+- Preserve disabled CRM as an explicit error and keep customer and lead reads
+  bounded under `customers.read`. Use an advertised server capability and the
+  tenant's live authorization before business use.
+- Marking a payment received, expense writes, and general communication
+  preview/send are outside this beta's additions. Hosted MCP has an independent
+  release and acceptance process.
+- This candidate targets npm's `beta` channel. The protected release must
+  preserve `latest` and `bootstrap` at `0.0.0`. Verify the matching npm version
+  and GitHub prerelease before installing. Synthetic tests and an installed
+  package matrix are separate from authenticated live acceptance.
+
 ## [0.1.0-beta.1] - 2026-10-27
 
 - Prepare the first CLI beta candidate, `@bizyeet/cli@0.1.0-beta.1`, with
