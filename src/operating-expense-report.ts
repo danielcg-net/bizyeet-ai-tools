@@ -1,6 +1,6 @@
 import { correlationReference } from "./agent-error.js";
 import { marginReportRanges } from "./margin-report-contract.js";
-import { reportRangeLabels } from "./report-period.js";
+import { reportCalendarBoundary, reportRangeLabels } from "./report-period.js";
 
 export type OperatingExpenseReportOptions = Readonly<{
   range?: typeof marginReportRanges[number];
@@ -25,10 +25,6 @@ const timestamp = (value: unknown): value is string => typeof value === "string"
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const date = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value)
   && timestamp(`${value}T00:00:00.000Z`);
-const validTimeZone = (value: unknown): value is string => {
-  if (typeof value !== "string" || value.length > 128 || !/^[A-Za-z0-9_+:\-/]+$/u.test(value)) return false;
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
-};
 const reportFields = Object.freeze(["revenue", "direct_cost", "gross_margin", "operating_expenses", "net_margin"] as const);
 const percentages = Object.freeze(["gross_margin_percent", "net_margin_percent"] as const);
 
@@ -88,14 +84,15 @@ export function operatingExpenseReportResponse(value: unknown, options: Operatin
     || period.range !== (options.range ?? "7d") || !timestamp(period.start) || !timestamp(period.end) || period.start >= period.end
     || !date(period.startDate) || !date(period.endDate) || !date(period.endDateExclusive) || !date(period.todayDate)
     || period.startDate > period.endDate || period.startInclusive !== true || period.endInclusive !== false
-    || !validTimeZone(period.timeZone)
+    || typeof period.timeZone !== "string" || period.timeZone.length > 128 || !/^[A-Za-z0-9_+:\-/]+$/u.test(period.timeZone)
     || (options.range === "custom" && (period.startDate !== options.start_date || period.endDate !== options.end_date))
     || !reportRangeLabels(String(period.range), period.startDate, period.endDate, period.endDateExclusive, period.todayDate)) return undefined;
   // Recurring occurrence coverage follows the server's UTC cutoff. Report period labels use the tenant calendar.
   const utcDay = source.checked_at.slice(0, 10);
   if (source.schedule_coverage_through !== (period.endDate < utcDay ? period.endDate : utcDay)
-    || Math.abs(Date.parse(period.start) - Date.parse(`${period.startDate}T00:00:00.000Z`)) > 86_400_000
-    || Math.abs(Date.parse(period.end) - Date.parse(`${period.endDateExclusive}T00:00:00.000Z`)) > 86_400_000) return undefined;
+    || Date.parse(`${period.endDateExclusive}T00:00:00.000Z`) - Date.parse(`${period.endDate}T00:00:00.000Z`) !== 86_400_000
+    || !reportCalendarBoundary(period.start, period.startDate, period.timeZone)
+    || !reportCalendarBoundary(period.end, period.endDateExclusive, period.timeZone)) return undefined;
   const items = (data.items as unknown[]).map((item) => projectRow(item, options));
   if (items.some((item) => item === undefined) || new Set(items.map((item) => item?.currency)).size !== items.length) return undefined;
   return { data: { items, total: data.total }, meta: { contract_version: "v1", request_id: correlationReference(meta.request_id),

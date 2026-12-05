@@ -52,6 +52,17 @@ void test("rejects an invalid time zone in the returned period", () => {
   } } }, options), undefined);
 });
 
+void test("rejects period boundaries that disagree with the tenant calendar", () => {
+  const invalidPeriods = [
+    { ...body.meta.period, start: "2026-01-01T08:00:00.000Z" },
+    { ...body.meta.period, end: "2026-02-01T06:00:00.000Z" },
+    { ...body.meta.period, endDateExclusive: "2026-02-02", end: "2026-02-02T07:00:00.000Z" },
+  ];
+  invalidPeriods.forEach(period => {
+    assert.equal(operatingExpenseReportResponse({ ...body, meta: { ...body.meta, period } }, options), undefined);
+  });
+});
+
 void test("uses UTC schedule coverage when the checked instant falls on the prior tenant day", () => {
   const earlyUtc = { ...body, meta: { ...body.meta,
     period: { ...body.meta.period, todayDate: "2026-01-31" },
