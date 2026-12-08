@@ -126,12 +126,14 @@ const invoke = async (input: Readonly<{
     getAccessToken: () => Promise.resolve(credentials.accessToken),
     request: input.fetcher,
   }), credentials);
+  // Preview and execution callers opt out of read recovery.
+  const readOnly = input.retryUnauthorized !== false;
   const first = await execute(initial);
-  const refreshed = input.retryUnauthorized !== false && first.status === 401 && initial === input.credentials
+  const refreshed = readOnly && first.status === 401 && initial === input.credentials
     ? await currentCredentials({ ...input, credentials: { ...input.credentials, expiresAt: new Date(0).toISOString() } })
     : initial;
   const response = first.status === 401 && refreshed !== initial ? await execute(refreshed) : first;
-  if (response.status < 200 || response.status >= 300) throw new Error("Agent request failed.", { cause: agentFailure(response.status, response.body) });
+  if (response.status < 200 || response.status >= 300) throw new Error("Agent request failed.", { cause: agentFailure(response.status, response.body, readOnly) });
   return { credentials: refreshed, response: response.body };
 };
 

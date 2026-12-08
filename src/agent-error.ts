@@ -4,6 +4,7 @@ export type AgentFailure = Readonly<{
   status: number;
   requestId: string;
   retryable: boolean;
+  retryAfterSeconds?: number;
 }>;
 
 const codes = new Set([
@@ -48,20 +49,28 @@ export const correlationReference = (value: unknown): string =>
     && !/[\p{Cc}\p{Cf}\p{Cs}\p{Z}]/u.test(value)
     ? value : crypto.randomUUID();
 
-/** Retains machine semantics without reflecting server messages, details or credentials. */
-export const agentFailure = (status: number, body: unknown): AgentFailure => {
+const positiveSafeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+/** Normalizes machine semantics and allowlists the structured rate-limit delay. */
+export const agentFailure = (status: number, body: unknown, readOnly = false): AgentFailure => {
   const error = record(body) && record(body.error) ? body.error : {};
   const code = canonicalErrorCode(error.code) ?? "internal_error";
   const requestId = correlationReference(error.request_id);
-  return Object.freeze({ kind: "agent_failure", code, status, requestId,
-    retryable: ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled", "external_delivery_failed"].includes(code) ? false
-      : typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500 });
+  const retryable = ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled", "external_delivery_failed"].includes(code) ? false
+    : typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500;
+  const retryAfterSeconds = readOnly && status === 429 && code === "rate_limited" && retryable && record(error.details)
+    ? error.details.retry_after_seconds : undefined;
+  return Object.freeze({ kind: "agent_failure", code, status, requestId, retryable,
+    ...(positiveSafeInteger(retryAfterSeconds) ? { retryAfterSeconds } : {}) });
 };
 
 /** Recognizes only the typed internal failure boundary. */
 export const isAgentFailure = (value: unknown): value is AgentFailure => record(value) && value.kind === "agent_failure"
   && typeof value.code === "string" && codes.has(value.code) && typeof value.status === "number"
-  && typeof value.requestId === "string" && typeof value.retryable === "boolean";
+  && typeof value.requestId === "string" && typeof value.retryable === "boolean"
+  && (value.retryAfterSeconds === undefined || (value.status === 429 && value.code === "rate_limited"
+    && value.retryable && positiveSafeInteger(value.retryAfterSeconds)));
 
 /** Maps the common API contract to stable CLI exit codes. */
 export const agentFailureExitCode = (failure: AgentFailure): number => {

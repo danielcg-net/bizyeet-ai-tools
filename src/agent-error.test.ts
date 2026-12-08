@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentFailure, agentFailureExitCode, agentFailureMessage, correlationReference, isAgentFailure, recordedFailureCode } from "./agent-error.js";
+import { agentFailure, agentFailureExitCode, agentFailureMessage, correlationReference, isAgentFailure, recordedFailureCode, type AgentFailure } from "./agent-error.js";
 
 await Promise.all([
   ["payment_operation_unsupported", "unsupported_operation", 2],
@@ -106,4 +106,29 @@ await test("preserves safe correlation metadata but never untrusted messages or 
   const unknown = agentFailure(500, { error: { code: "secret-code", request_id: "secret-id\n" } });
   assert.equal(unknown.code, "internal_error");
   assert.notEqual(unknown.requestId, "secret-id\n");
+});
+
+await test("preserves only a positive safe integer delay from a retryable rate-limit response", () => {
+  const rateLimit = (hint: unknown): AgentFailure => agentFailure(429, { error: {
+    code: "rate_limited", retryable: true, request_id: "synthetic-rate", details: {
+      retry_after_seconds: hint, provider: "synthetic-private-detail",
+    },
+  } }, true);
+  assert.deepEqual(rateLimit(7), { kind: "agent_failure", code: "rate_limited", status: 429,
+    requestId: "synthetic-rate", retryable: true, retryAfterSeconds: 7 });
+  assert.equal(rateLimit(Number.MAX_SAFE_INTEGER).retryAfterSeconds, Number.MAX_SAFE_INTEGER);
+  [undefined, null, "7", 0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, Number.POSITIVE_INFINITY, [7], { seconds: 7 }]
+    .forEach((hint) => { assert.equal(Object.hasOwn(rateLimit(hint), "retryAfterSeconds"), false); });
+});
+
+await test("omits the delay outside the structured retryable 429 contract", () => {
+  [
+    { status: 503, code: "request_unavailable", retryable: true },
+    { status: 503, code: "rate_limited", retryable: true },
+    { status: 429, code: "request_unavailable", retryable: true },
+    { status: 429, code: "rate_limited", retryable: false },
+  ].forEach(({ status, code, retryable }) => {
+    const failure = agentFailure(status, { error: { code, retryable, details: { retry_after_seconds: 7 } } }, true);
+    assert.equal(Object.hasOwn(failure, "retryAfterSeconds"), false);
+  });
 });
