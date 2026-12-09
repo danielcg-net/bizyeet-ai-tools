@@ -59,8 +59,8 @@ export const agentFailure = (status: number, body: unknown, readOnly = false): A
   const requestId = correlationReference(error.request_id);
   const retryable = ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled", "external_delivery_failed"].includes(code) ? false
     : typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500;
-  const retryAfterSeconds = readOnly && status === 429 && code === "rate_limited" && retryable && record(error.details)
-    ? error.details.retry_after_seconds : undefined;
+  const details = readOnly && status === 429 && code === "rate_limited" && retryable ? error.details : undefined;
+  const retryAfterSeconds = record(details) ? details.retry_after_seconds : undefined;
   return Object.freeze({ kind: "agent_failure", code, status, requestId, retryable,
     ...(positiveSafeInteger(retryAfterSeconds) ? { retryAfterSeconds } : {}) });
 };

@@ -213,15 +213,21 @@ void test("execution does not refresh and replay after an HTTP denial", async ()
 });
 
 void test("write execution never exposes a read throttle hint or makes a second request", async () => {
-  const fetcher = mock.fn(() => Promise.resolve(Response.json({ error: {
+  const approval = { preview_id: "11111111-1111-4111-8111-111111111111", approval_receipt: "r".repeat(43),
+    idempotency_key: "22222222-2222-4222-8222-222222222222" };
+  const fetcher = mock.fn<(url: string, request?: RequestInit) => Promise<Response>>(() => Promise.resolve(Response.json({ error: {
     code: "rate_limited", request_id: "synthetic-write", retryable: true, details: { retry_after_seconds: 7 },
   } }, { status: 429 })));
   await assert.rejects(executeCustomerUpdate({ credentials: validCredentials, metadata, now: () => 1000, profile, fetcher,
-    persistCredentials: () => Promise.reject(new Error("Must not refresh after dispatch")),
-    approval: { preview_id: "11111111-1111-4111-8111-111111111111", approval_receipt: "r".repeat(43), idempotency_key: "22222222-2222-4222-8222-222222222222" },
+    persistCredentials: () => Promise.reject(new Error("Must not refresh after dispatch")), approval,
   }), (error: unknown) => error instanceof Error && isAgentFailure(error.cause)
     && error.cause.code === "rate_limited" && error.cause.retryAfterSeconds === undefined);
   assert.equal(fetcher.mock.callCount(), 1);
+  const [url, request] = fetcher.mock.calls[0]?.arguments ?? [];
+  assert.equal(url, `${profile.issuer}/api/agent/customers/update-execute?api_version=v1`);
+  assert.equal(request?.method, "POST");
+  assert.equal(header(request, "Content-Type"), "application/json");
+  assert.equal(request.body, JSON.stringify(approval));
 });
 
 void test("quote execution never refreshes and replays after an HTTP denial", async () => {

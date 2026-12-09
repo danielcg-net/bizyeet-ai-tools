@@ -130,5 +130,6 @@ await test("omits the delay outside the structured retryable 429 contract", () =
   ].forEach(({ status, code, retryable }) => {
     const failure = agentFailure(status, { error: { code, retryable, details: { retry_after_seconds: 7 } } }, true);
     assert.equal(Object.hasOwn(failure, "retryAfterSeconds"), false);
+    assert.equal(isAgentFailure({ ...failure, retryAfterSeconds: 7 }), false);
   });
 });
