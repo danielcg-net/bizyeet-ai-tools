@@ -50,7 +50,7 @@ export const correlationReference = (value: unknown): string =>
     ? value : crypto.randomUUID();
 
 const positiveSafeInteger = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 86_400;
 
 /** Normalizes machine semantics and allowlists the structured rate-limit delay. */
 export const agentFailure = (status: number, body: unknown, readOnly: boolean): AgentFailure => {
@@ -69,8 +69,9 @@ export const agentFailure = (status: number, body: unknown, readOnly: boolean): 
 export const isAgentFailure = (value: unknown): value is AgentFailure => record(value) && value.kind === "agent_failure"
   && typeof value.code === "string" && codes.has(value.code) && typeof value.status === "number"
   && typeof value.requestId === "string" && typeof value.retryable === "boolean"
-  && (value.retryAfterSeconds === undefined || (value.status === 429 && value.code === "rate_limited"
-    && value.retryable && positiveSafeInteger(value.retryAfterSeconds)));
+  && (value.retryAfterSeconds === undefined ? !("retryAfterSeconds" in value)
+    : Object.hasOwn(value, "retryAfterSeconds") && value.status === 429 && value.code === "rate_limited"
+      && value.retryable && positiveSafeInteger(value.retryAfterSeconds));
 
 /** Maps the common API contract to stable CLI exit codes. */
 export const agentFailureExitCode = (failure: AgentFailure): number => {

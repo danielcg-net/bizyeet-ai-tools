@@ -110,7 +110,7 @@ await test("preserves safe correlation metadata but never untrusted messages or 
   assert.notEqual(unknown.requestId, "secret-id\n");
 });
 
-await test("preserves only a positive safe integer delay from a retryable rate-limit response", () => {
+await test("preserves only a bounded positive whole-second delay from a retryable rate-limit response", () => {
   const rateLimit = (hint: unknown): AgentFailure => agentFailure(429, { error: {
     code: "rate_limited", retryable: true, request_id: "synthetic-rate", details: {
       retry_after_seconds: hint, provider: "synthetic-private-detail",
@@ -118,9 +118,18 @@ await test("preserves only a positive safe integer delay from a retryable rate-l
   } }, true);
   assert.deepEqual(rateLimit(7), { kind: "agent_failure", code: "rate_limited", status: 429,
     requestId: "synthetic-rate", retryable: true, retryAfterSeconds: 7 });
-  assert.equal(rateLimit(Number.MAX_SAFE_INTEGER).retryAfterSeconds, Number.MAX_SAFE_INTEGER);
+  assert.equal(rateLimit(86_400).retryAfterSeconds, 86_400);
+  assert.equal(Object.hasOwn(rateLimit(86_401), "retryAfterSeconds"), false);
+  assert.equal(Object.hasOwn(agentFailure(429, { error: { code: "rate_limited", retryable: true } }, false), "retryAfterSeconds"), false);
   [undefined, null, "7", 0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, Number.POSITIVE_INFINITY, [7], { seconds: 7 }]
     .forEach((hint) => { assert.equal(Object.hasOwn(rateLimit(hint), "retryAfterSeconds"), false); });
+});
+
+await test("rejects inherited retry hints at the internal failure boundary", () => {
+  const inherited = Object.assign(Object.create({ retryAfterSeconds: 7 }) as object, {
+    kind: "agent_failure", code: "rate_limited", status: 429, requestId: "synthetic-rate", retryable: true,
+  });
+  assert.equal(isAgentFailure(inherited), false);
 });
 
 await test("omits the delay outside the structured retryable 429 contract", () => {
