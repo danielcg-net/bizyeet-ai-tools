@@ -80,7 +80,7 @@ const runtime: NonNullable<Parameters<typeof run>[2]> = {
 };
 
 await Promise.all(["execution_ambiguous", "execution_in_progress"].map((code) => test(`lead ${code} recovery names the lead status command`, async () => {
-  const execute = mock.fn(() => Promise.reject(new Error("Agent request failed", { cause: agentFailure(503, { error: { code, message: "private-provider-detail" } }) })));
+  const execute = mock.fn(() => Promise.reject(new Error("Agent request failed", { cause: agentFailure(503, { error: { code, message: "private-provider-detail" } }, false) })));
   const result = await run(["--json", "leads", "update", "execute", id, "--idempotency-key", key, "--receipt-stdin"], storage,
     { ...runtime, executeLeadUpdate: execute, readApprovalReceipt: () => Promise.resolve(approval.approval_receipt) });
   assert.equal(result.exitCode, 1);

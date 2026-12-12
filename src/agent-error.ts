@@ -53,7 +53,7 @@ const positiveSafeInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /** Normalizes machine semantics and allowlists the structured rate-limit delay. */
-export const agentFailure = (status: number, body: unknown, readOnly = false): AgentFailure => {
+export const agentFailure = (status: number, body: unknown, readOnly: boolean): AgentFailure => {
   const error = record(body) && record(body.error) ? body.error : {};
   const code = canonicalErrorCode(error.code) ?? "internal_error";
   const requestId = correlationReference(error.request_id);

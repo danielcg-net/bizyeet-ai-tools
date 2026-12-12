@@ -153,7 +153,7 @@ const record = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const validResource = (value: unknown): value is ReadResource => value === "customers" || value === "leads" || value === "payments" || value === "expenses" || value === "expense-schedules" || value === "services" || value === "quotes" || value === "catalog";
 const failure = (status: number, code: string): CanonicalResult => ({ status, body: { error: { code } } });
 const recordCreateFailure = (status: number, body: unknown): CanonicalResult => {
-  const error = agentFailure(status, body);
+  const error = agentFailure(status, body, false);
   return {status, body: {error: {code: error.code, request_id: error.requestId, retryable: error.retryable}}};
 };
 const containsProtectedValue = (body: Readonly<Record<string, unknown>> | string, secrets: readonly string[]): boolean => {
@@ -549,7 +549,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       const body = await boundedResponse(response, 32_768);
       if (!response.ok) {
         if (isExecute && response.status >= 500) return failure(response.status, "execution_ambiguous");
-        const error = agentFailure(response.status, body);
+        const error = agentFailure(response.status, body, false);
         // Reconciliation uses the original preview and idempotency key. Keep upstream error references private.
         return { status: response.status, body: { error: {
           code: error.code, request_id: crypto.randomUUID(), retryable: error.retryable,
@@ -697,7 +697,7 @@ export const createCanonicalCrmClient = (dependencies: ClientDependencies): Cano
       const body = await boundedResponse(response, 32_768).catch(() => undefined);
       const protectedValues = execute && typeof input.approval_receipt === "string" ? [token, input.approval_receipt] : [token];
       if (!response.ok) {
-        const error = agentFailure(response.status, body);
+        const error = agentFailure(response.status, body, false);
         if (execute && (response.status >= 500 || error.code === "internal_error")) {
           return failure(response.status >= 500 ? response.status : 503, "execution_ambiguous");
         }

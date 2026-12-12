@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentFailure, agentFailureExitCode, agentFailureMessage, correlationReference, isAgentFailure, recordedFailureCode, type AgentFailure } from "./agent-error.js";
 
+const normalizedFailure = (status: number, body: unknown): AgentFailure => agentFailure(status, body, false);
+
 await Promise.all([
   ["payment_operation_unsupported", "unsupported_operation", 2],
   ["payment_provider_unsupported", "unsupported_operation", 2],
@@ -11,7 +13,7 @@ await Promise.all([
   ["catalog_provider_invalid_response", "invalid_response", 1],
   ["provider_configuration_changed", "conflict", 6],
 ].map(([wire, code, exit]) => test(`normalizes canonical read failure ${String(wire)}`, () => {
-  const failure = agentFailure(503, { error: { code: wire, retryable: false, message: "private-provider-message" } });
+  const failure = normalizedFailure(503, { error: { code: wire, retryable: false, message: "private-provider-message" } });
   assert.equal(failure.code, code);
   assert.equal(agentFailureExitCode(failure), exit);
   assert.equal(isAgentFailure(failure), true);
@@ -20,11 +22,11 @@ await Promise.all([
 })));
 
 await Promise.all(["__proto__", "constructor", "toString"].map((code) => test(`error aliases reject inherited property ${code}`, () => {
-  assert.equal(agentFailure(503, { error: { code } }).code, "internal_error");
+  assert.equal(normalizedFailure(503, { error: { code } }).code, "internal_error");
 })));
 
 await Promise.all([undefined, false, true].map((retryable) => test(`catalog capacity is actionable without blind retries: ${String(retryable)}`, () => {
-  const failure = agentFailure(503, { error: { code: "catalog_provider_limit_exceeded", retryable,
+  const failure = normalizedFailure(503, { error: { code: "catalog_provider_limit_exceeded", retryable,
     message: "private-provider-detail", details: { token: "private-token" } } });
   assert.equal(failure.code, "catalog_provider_limit_exceeded");
   assert.equal(failure.retryable, false);
@@ -36,7 +38,7 @@ await Promise.all([undefined, false, true].map((retryable) => test(`catalog capa
 })));
 
 await Promise.all([undefined, false, true].map((retryable) => test(`customer configuration failure is actionable and never auto-retryable: ${String(retryable)}`, () => {
-  const failure = agentFailure(503, { error: { code: "customer_provider_not_configured", retryable,
+  const failure = normalizedFailure(503, { error: { code: "customer_provider_not_configured", retryable,
     message: "secret-provider-config", details: { token: "secret-token" } } });
   assert.equal(failure.code, "customer_provider_not_configured");
   assert.equal(failure.retryable, false);
@@ -48,7 +50,7 @@ await Promise.all([undefined, false, true].map((retryable) => test(`customer con
 })));
 
 await Promise.all([undefined, false, true].map((retryable) => test(`disabled CRM is actionable and non-retryable: ${String(retryable)}`, () => {
-  const failure = agentFailure(503, { error: { code: "crm_disabled", retryable,
+  const failure = normalizedFailure(503, { error: { code: "crm_disabled", retryable,
     request_id: "synthetic-disabled-crm", message: "private-provider-detail", details: { token: "private-token" } } });
   assert.deepEqual(failure, { kind: "agent_failure", code: "crm_disabled", status: 503,
     requestId: "synthetic-disabled-crm", retryable: false });
@@ -60,7 +62,7 @@ await Promise.all([undefined, false, true].map((retryable) => test(`disabled CRM
 })));
 
 await Promise.all(["execution_ambiguous", "execution_in_progress"].map((code) => test(`quote acceptance ${code} names read-only reconciliation`, () => {
-  const failure = agentFailure(503, { error: { code, retryable: false, message: "private-provider-detail" } });
+  const failure = normalizedFailure(503, { error: { code, retryable: false, message: "private-provider-detail" } });
   assert.match(agentFailureMessage(failure), /quotes accept status for an acceptance/u);
   assert.match(agentFailureMessage(failure), /quotes decline status for a decline/u);
   assert.match(agentFailureMessage(failure), /services create status for a new service/u);
@@ -71,7 +73,7 @@ await Promise.all(["execution_ambiguous", "execution_in_progress"].map((code) =>
 })));
 
 await Promise.all(["req_abc", "opaque:request-1", "x".repeat(128), "référence:😀"].map((id) => test(`preserves opaque correlation ${id.slice(0, 20)}`, () => {
-  assert.equal(agentFailure(400, { error: { code: "invalid_request", request_id: id } }).requestId, id);
+  assert.equal(normalizedFailure(400, { error: { code: "invalid_request", request_id: id } }).requestId, id);
 })));
 await Promise.all([undefined, null, 3, "", "x".repeat(129), "Bearer secret", "id\n", "id\u007f", "id\u009b", "id\u0085", "id\u00a0", "id\u2028", "id\u2029", "id\u202e", "id\u200b", "id\ud800"].map((id, index) => test(`replaces unsafe correlation case ${String(index)}`, () => {
   assert.match(correlationReference(id), /^[a-f0-9-]{36}$/u);
@@ -91,19 +93,19 @@ await Promise.all([
   { code: "rate_limited", status: 429, exit: 7 },
   { code: "internal_error", status: 500, exit: 1, retryable: false },
 ].map(({ code, status, exit, retryable }) => test(`maps ${code} to exit ${String(exit)}`, () => {
-  const failure = agentFailure(status, { error: { code, ...(retryable === undefined ? {} : { retryable }) } });
+  const failure = normalizedFailure(status, { error: { code, ...(retryable === undefined ? {} : { retryable }) } });
   assert.equal(agentFailureExitCode(failure), exit);
 })));
 
 await test("preserves safe correlation metadata but never untrusted messages or details", () => {
   const requestId = "12345678-1234-1234-1234-123456789abc";
-  const failure = agentFailure(400, { error: { code: "invalid_cursor", request_id: requestId, retryable: false,
+  const failure = normalizedFailure(400, { error: { code: "invalid_cursor", request_id: requestId, retryable: false,
     message: "Bearer secret-access", details: { refresh_token: "secret-refresh" } } });
   assert.equal(failure.requestId, requestId);
   assert.equal(failure.retryable, false);
   assert.match(agentFailureMessage(failure), /fresh list/u);
   assert.doesNotMatch(JSON.stringify(failure), /secret-access|secret-refresh/u);
-  const unknown = agentFailure(500, { error: { code: "secret-code", request_id: "secret-id\n" } });
+  const unknown = normalizedFailure(500, { error: { code: "secret-code", request_id: "secret-id\n" } });
   assert.equal(unknown.code, "internal_error");
   assert.notEqual(unknown.requestId, "secret-id\n");
 });
