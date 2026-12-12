@@ -52,6 +52,7 @@ void test("the static signing summary explicitly projects only presentation envi
   ["fork", "github.repository == 'danielcg-net/bizyeet-ai-tools'", "true"],
   ["branch", "github.ref == 'refs/heads/main'", "true"],
   ["permissions", "id-token: write", "id-token: write\n      packages: write"],
+  ["superseded setup action", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"],
   ["approval", "environment: npm-release", "environment: unused"],
   ["matrix evidence", "needs:\n      - readiness\n      - matrix", "needs: readiness"],
   ["matrix shell", "shell: bash", "shell: pwsh"],
