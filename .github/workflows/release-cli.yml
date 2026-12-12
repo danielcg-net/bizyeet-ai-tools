@@ -159,7 +159,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up uncached Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -191,7 +191,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up uncached Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
@@ -586,7 +586,7 @@ jobs:
         run: |
           gh attestation verify bundle/*.tgz --bundle signed/provenance.sigstore.json --repo danielcg-net/bizyeet-ai-tools --signer-workflow danielcg-net/bizyeet-ai-tools/.github/workflows/release-cli.yml --source-ref refs/heads/main --source-digest "$SOURCE_SHA" --signer-digest "$SOURCE_SHA" --deny-self-hosted-runners
       - name: Set up publisher runtime without installing dependencies
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false

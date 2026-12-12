@@ -8,7 +8,7 @@ const verifier = 'gh attestation verify bundle/*.tgz --bundle "$ATTESTATION_BUND
 const buildSteps = [
   { name: "Checkout trusted source", uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     with: { ref: "${{ github.sha }}", "persist-credentials": false } },
-  { name: "Set up Node", uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", with: { "node-version": 24 } },
+  { name: "Set up Node", uses: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", with: { "node-version": 24 } },
   { name: "Build and verify without signing permissions", run: "npm ci --ignore-scripts\nnpm run release:verify\n" },
   { name: "Retain verified build", id: "bundle", uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
     with: { name: "trusted-build-${{ github.sha }}", path: "release-artifacts/", "if-no-files-found": "error", "retention-days": 7 } },
