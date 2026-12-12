@@ -60,7 +60,7 @@ void test("ambiguous service creation directs read-only reconciliation with the 
   const output = await run(["services", "create", "execute", previewId, "--idempotency-key", key, "--receipt-stdin"], storage,
     { ...runtime, readApprovalReceipt: () => Promise.resolve("r".repeat(43)),
       executeServiceCreate: () => Promise.reject(new Error("private receipt", {
-        cause: agentFailure(503, { error: { code: "execution_ambiguous" } }),
+        cause: agentFailure(503, { error: { code: "execution_ambiguous" } }, false),
       })) });
   assert.notEqual(output.exitCode, 0);
   assert.match(output.message, /services create status/u);

@@ -113,7 +113,7 @@ void test("never reflects credential parser failures in auth or business command
 void test("CLI preserves canonical error codes, retryability and correlation without credentials", async () => {
   const requestId = "12345678-1234-1234-1234-123456789abc";
   const failure = agentFailure(400, { error: { code: "invalid_cursor", request_id: requestId, retryable: false,
-    message: "access-secret", details: { token: "refresh-secret" } } });
+    message: "access-secret", details: { token: "refresh-secret" } } }, false);
   const result = await run(["customers", "list"], {
     readCredentials: () => Promise.resolve({ default: { profile: { clientId: "public-client", issuer: "https://example.test" }, accessToken: "access-secret", expiresAt: "2099-01-01T00:00:00.000Z", refreshToken: "refresh-secret", scope: "customers.read" } }),
     removeCredentials: () => Promise.resolve(), saveCredentials: () => Promise.resolve(),

@@ -47,14 +47,16 @@ export const validExpenseWriteFields = (value: unknown, operation: ExpenseWriteO
 
 /** Reject unexpected operation names and inputs before constructing a route. */
 export const validExpenseWriteInvocation = (value: unknown): value is ExpenseWriteInvocation => {
-  if (!exact(value, ["operation", "phase", "input"]) || (value.operation !== "create" && value.operation !== "update")) return false;
+  if (!record(value) || !exact(value, ["operation", "phase", "input"])
+    || (value.operation !== "create" && value.operation !== "update")) return false;
   const input = value.input;
   if (value.phase === "preview") return value.operation === "create"
     ? exact(input, ["record"]) && validExpenseWriteFields(input.record, "create")
     : exact(input, ["resource_id", "changes"]) && validResourceId(input.resource_id)
       && validExpenseWriteFields(input.changes, "update");
+  if (value.phase !== "execute" && value.phase !== "status") return false;
   const keys = value.phase === "execute" ? ["preview_id", "idempotency_key", "approval_receipt"] : ["preview_id", "idempotency_key"];
-  return (value.phase === "execute" || value.phase === "status") && exact(input, keys)
+  return exact(input, keys)
     && isUuid(input.preview_id) && isUuid(input.idempotency_key)
     && (value.phase === "status" || (typeof input.approval_receipt === "string" && /^[A-Za-z0-9_-]{43}$/u.test(input.approval_receipt)));
 };

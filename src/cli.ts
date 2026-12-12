@@ -583,7 +583,8 @@ const requestFailure = (error: unknown): CliResult => {
   const failure = error instanceof Error ? error.cause : error;
   if (isAgentFailure(failure)) return result(agentFailureExitCode(failure), JSON.stringify({ error: {
     code: failure.code === "authorization_required" ? "authentication_required" : failure.code,
-    message: agentFailureMessage(failure), request_id: failure.requestId, retryable: failure.retryable, details: {},
+    message: agentFailureMessage(failure), request_id: failure.requestId, retryable: failure.retryable,
+    details: failure.retryAfterSeconds === undefined ? {} : { retry_after_seconds: failure.retryAfterSeconds },
   } }), "stderr");
   const message = error instanceof Error ? error.message : "The agent request failed.";
   if (Object.values(refreshPersistenceMessages).some((value) => value === message)) return result(1, errorEnvelope("internal_error", message), "stderr");

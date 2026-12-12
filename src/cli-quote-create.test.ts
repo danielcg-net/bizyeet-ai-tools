@@ -50,7 +50,7 @@ void test("quote execution keeps the caller key and private receipt; status is r
 void test("ambiguous quote execution names quote status and never prints the receipt", async () => {
   const result = await run(["quotes", "create", "execute", previewId, "--idempotency-key", key, "--receipt-stdin"], storage,
     { ...runtime, readApprovalReceipt: () => Promise.resolve("r".repeat(43)), executeQuoteCreate: () => Promise.reject(new Error("private receipt", {
-      cause: agentFailure(503, { error: { code: "execution_ambiguous" } }),
+      cause: agentFailure(503, { error: { code: "execution_ambiguous" } }, false),
     })) });
   assert.notEqual(result.exitCode, 0);
   assert.match(result.message, /quotes create status/u);

@@ -61,7 +61,7 @@ await Promise.all([
 
 await test("ambiguous record creation names both create status commands without exposing upstream details", async () => {
   const execute = mock.fn(() => Promise.reject(new Error("Agent request failed", { cause: agentFailure(503,
-    { error: { code: "execution_ambiguous", message: "private-provider-detail" } }) })));
+    { error: { code: "execution_ambiguous", message: "private-provider-detail" } }, false) })));
   const result = await run(["customers", "create", "execute", id, "--idempotency-key", key, "--receipt-stdin"], storage,
     { ...runtime, executeCustomerCreate: execute, readApprovalReceipt: () => Promise.resolve(receipt) });
   assert.equal(result.exitCode, 1);

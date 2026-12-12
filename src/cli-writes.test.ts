@@ -23,7 +23,7 @@ await Promise.all([false, true].map((denied) => test(`profile-lock cleanup prese
   const root = await files.mkdtemp(join(tmpdir(), "bizyeet-mutation-lock-"));
   const canonical = { data: { audit_reference: id, state: "succeeded" }, meta: { contract_version: "v1", request_id: "synthetic-request" } };
   const execute = mock.fn(() => denied
-    ? Promise.reject(new Error("Denied", { cause: agentFailure(403, { error: { code: "authorization_denied" } }) }))
+    ? Promise.reject(new Error("Denied", { cause: agentFailure(403, { error: { code: "authorization_denied" } }, false) }))
     : Promise.resolve({ credentials, response: canonical }));
   const lockedStorage: typeof storage = { ...storage,
     withProfileLock: (name, operation) => withProfileOperationLock(name, operation, {}, root, {
@@ -192,7 +192,7 @@ await Promise.all([
 })));
 
 await test("ambiguous write response is not retryable and does not leak receipt", async () => {
-  const failure = agentFailure(503, { error: { code: "execution_ambiguous", retryable: true, message: "secret-receipt" } });
+  const failure = agentFailure(503, { error: { code: "execution_ambiguous", retryable: true, message: "secret-receipt" } }, false);
   const result = await run(["customers", "update", "execute", id, "--idempotency-key", key, "--receipt-stdin"], storage,
     { ...runtime, readApprovalReceipt: (piped) => { assert.equal(piped, true); return Promise.resolve("r".repeat(43)); },
       executeCustomerUpdate: () => Promise.reject(new Error("secret-receipt", { cause: failure })) });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { createCanonicalCrmClient } from "./canonical-crm-client.js";
 import { expenseWriteExecutionResponse, expenseWritePreviewResponse, expenseWriteStatusResponse,
-  validExpenseWriteFields, type ExpenseWriteInvocation } from "./expense-write-response.js";
+  validExpenseWriteFields, validExpenseWriteInvocation, type ExpenseWriteInvocation } from "./expense-write-response.js";
 
 const fields = { name: "Hosting", category: "hosting", vendor: null, amount: "8.01",
   currency: "CAD", incurred_on: "2026-11-29", paid_on: null, status: "due" };
@@ -14,6 +14,11 @@ const data = { preview_id: id, operation: "expenses.create", request_hash: "h".r
   expires_at: "2026-11-29T20:00:00.000Z", confirmation_class: "financial_mutation",
   resource_id: null, idempotency_key_format: "uuid", approval_path: `/dashboard/#/agent-approvals/${id}` };
 const preview = { ...data, expense_effect: { before: null, after: fields, report: { before: null, after: report } } };
+
+void test("expense write invocation validation safely rejects non-record and unknown phases", () => {
+  [null, [], "status", { operation: "create", phase: "future", input: {} }]
+    .forEach((value) => { assert.equal(validExpenseWriteInvocation(value), false); });
+});
 
 void test("expense previews reject mismatched identity and report contributions", () => {
   assert.deepEqual(expenseWritePreviewResponse({ data: preview, meta }, "create", null)?.data, preview);

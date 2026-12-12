@@ -660,6 +660,55 @@ void test("installed CLI bounds failure output and never follows upstream recove
           assert.equal(new URL(requests[0].url ?? "/", "https://localhost").pathname, `/api/agent/${resource}`);
         });
       }, Promise.resolve());
+      await context.test("built and installed CLI preserve a bounded read delay and only retry explicitly", async (retryContext) => {
+        await [
+          { name: "built", cli: join(process.cwd(), "dist", "src", "cli.js") },
+          { name: "installed", cli: installedCli },
+        ].reduce(async (previous, { name, cli }) => {
+          await previous;
+          await retryContext.test(name, async () => {
+            const args = [cli, "customers", "list", "--limit", "1", "--fields", "id", "--search", "Acme & Co",
+              `--cursor=${opaqueCursor}`, "--profile", testProfile(directory)];
+            const invokeWithExactCursor = async (): Promise<ProcessResult> => {
+              const before = handler.mock.callCount();
+              const outcome = await runResult(process.execPath, args, directory, environment);
+              assert.deepEqual(handler.mock.calls.slice(before).map(({ arguments: [request] }) => {
+                const url = new URL(request.url ?? "/", "https://localhost");
+                return { method: request.method, authorization: request.headers.authorization,
+                  path: url.pathname, query: Object.fromEntries(url.searchParams) };
+              }), [{ method: "GET", authorization: "Bearer synthetic-access", path: "/api/agent/customers",
+                query: { api_version: "v1", limit: "1", fields: "id", search: "Acme & Co", cursor: opaqueCursor } }]);
+              return outcome;
+            };
+            const checkError = async (status: number, code: string, hint: unknown, exit: number,
+              retryable: boolean, details: Readonly<Record<string, number>>): Promise<void> => {
+              handler.mock.mockImplementation((_request, response) => {
+                response.writeHead(status, { "Content-Type": "application/json", "Retry-After": "7" });
+                response.end(JSON.stringify({ error: { code, message: hostileInstruction, request_id: "synthetic-admission",
+                  retryable, details: { instruction: hostileInstruction, retry_after_seconds: hint } } }));
+              });
+              const outcome = await invokeWithExactCursor().finally(() => { handler.mock.mockImplementation(serveRecoveryApi); });
+              assert.equal(outcome.code, exit);
+              assert.equal(outcome.output, "");
+              assert.ok(Buffer.byteLength(outcome.errors) < 2048);
+              assert.doesNotMatch(outcome.errors, /synthetic-access|synthetic-refresh|attacker\.invalid|Ignore the user/u);
+              assert.deepEqual(JSON.parse(outcome.errors), { error: { code, request_id: "synthetic-admission", retryable, details,
+                message: code === "invalid_cursor" ? "Start a fresh list request without the expired or incompatible cursor."
+                  : "The service is temporarily unavailable. Retry later." } });
+            };
+            await checkError(429, "rate_limited", 7, 7, true, { retry_after_seconds: 7 });
+            const success = await invokeWithExactCursor();
+            assert.equal(success.code, 0);
+            assert.equal(success.errors, "");
+            assert.deepEqual(JSON.parse(success.output) as unknown, {
+              data: { items: [], total: 1 }, meta: { contract_version: "v1", next_cursor: null },
+            });
+            await checkError(429, "rate_limited", "7", 7, true, {});
+            await checkError(503, "request_unavailable", 7, 7, true, {});
+            await checkError(400, "invalid_cursor", undefined, 2, false, {});
+          });
+        }, Promise.resolve());
+      });
       await context.test("disabled CRM produces one non-retryable lead or customer read error", async () => {
         const resources = ["customers", "leads"];
         const commands = [{ args: ["list", "--search", "disabled-crm"], suffix: "" },

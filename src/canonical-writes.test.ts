@@ -106,7 +106,7 @@ await Promise.all(["network", "malformed", "private-field", "oversized", "nested
       : envelope({ resource: { id: resourceId, email: "private" }, audit_reference: id }))));
   const client = createCanonicalCrmClient({ origin: "https://tenant.example", getAccessToken: token, request });
   const result = await client.executeCustomerUpdate(approval);
-  const failure = agentFailure(result.status, result.body);
+  const failure = agentFailure(result.status, result.body, false);
   assert.equal(failure.code, "execution_ambiguous");
   assert.equal(failure.retryable, false);
   assert.match(agentFailureMessage(failure), /Do not retry/u);
