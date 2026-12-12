@@ -70,6 +70,11 @@ configuration. Codex discovers project skills under `.agents/skills`.
 
 Run this from the reviewed BizYeet source checkout:
 
+Use a project directory and parent path that untrusted local users cannot
+modify while installation runs. The shell checks below protect existing
+destinations; they cannot prevent a concurrent path replacement in a shared
+writable directory.
+
 ```sh
 tenant_project=/absolute/path/to/trusted/tenant-project
 skill_dir="$tenant_project/.agents/skills/bizyeet"
