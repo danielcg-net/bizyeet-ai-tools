@@ -50,7 +50,7 @@ export const correlationReference = (value: unknown): string =>
     ? value : crypto.randomUUID();
 
 const positiveSafeInteger = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 86_400;
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 3_600;
 
 /** Normalizes machine semantics and allowlists the structured rate-limit delay. */
 export const agentFailure = (status: number, body: unknown, readOnly: boolean): AgentFailure => {
@@ -59,7 +59,8 @@ export const agentFailure = (status: number, body: unknown, readOnly: boolean): 
   const requestId = correlationReference(error.request_id);
   const retryable = ["execution_ambiguous", "execution_in_progress", "customer_provider_not_configured", "catalog_provider_limit_exceeded", "crm_disabled", "external_delivery_failed"].includes(code) ? false
     : typeof error.retryable === "boolean" ? error.retryable : status === 429 || status >= 500;
-  const details = readOnly && status === 429 && code === "rate_limited" && retryable ? error.details : undefined;
+  const details = readOnly && status === 429 && code === "rate_limited" && retryable && Object.hasOwn(error, "details")
+    ? error.details : undefined;
   const retryAfterSeconds = record(details) ? details.retry_after_seconds : undefined;
   return Object.freeze({ kind: "agent_failure", code, status, requestId, retryable,
     ...(positiveSafeInteger(retryAfterSeconds) ? { retryAfterSeconds } : {}) });

@@ -366,8 +366,8 @@ export const getExpense = async (input: Parameters<typeof getCustomer>[0]): Prom
 };
 
 /** Refresh expiring credentials before dispatch. Only read-only status may be repeated after a 401. */
-export const writeExpense = (input: WriteSession & Readonly<{ command: ExpenseWriteInvocation }>): Promise<AgentResult> => {
-  if (!validExpenseWriteInvocation(input.command)) return Promise.reject(new Error("Expense write command is invalid."));
+export const writeExpense = async (input: WriteSession & Readonly<{ command: ExpenseWriteInvocation }>): Promise<AgentResult> => {
+  if (!validExpenseWriteInvocation(input.command)) throw new Error("Expense write command is invalid.");
   const statusOnly = input.command.phase === "status";
   return invoke({ ...input, readOnly: statusOnly, retryUnauthorized: statusOnly, operation: (client) => client.writeExpense(input.command) });
 };
@@ -387,7 +387,7 @@ export const getExpenseSchedule = async (input: WriteSession & Readonly<{ resour
 
 /** Refresh before preview; canonical server owns validation, routing and approval policy. */
 export const previewCustomerUpdate = (input: WriteSession & Readonly<{ proposal: CustomerUpdatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewCustomerUpdate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewCustomerUpdate(input.proposal) });
 
 /** Preserve caller-owned idempotency identity and never automatically replay a mutation POST. */
 export const executeCustomerUpdate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -399,7 +399,7 @@ export const customerUpdateStatus = (input: WriteSession & Readonly<{ query: Cus
 
 /** Prepare an opt-in canonical lead update without replaying mutation requests. */
 export const previewLeadUpdate = (input: WriteSession & Readonly<{ proposal: CustomerUpdatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewLeadUpdate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewLeadUpdate(input.proposal) });
 
 /** Execute the exact human receipt and original idempotency key; never auto-replay POST. */
 export const executeLeadUpdate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -411,7 +411,7 @@ export const leadUpdateStatus = (input: WriteSession & Readonly<{ query: Custome
 
 /** Prepare one create-only customer proposal; the canonical server owns duplicate and approval policy. */
 export const previewCustomerCreate = (input: WriteSession & Readonly<{ proposal: RecordCreatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewCustomerCreate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewCustomerCreate(input.proposal) });
 
 /** Execute only the exact approved customer creation; never replay a mutation automatically. */
 export const executeCustomerCreate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -423,7 +423,7 @@ export const customerCreateStatus = (input: WriteSession & Readonly<{ query: Cus
 
 /** Prepare one create-only lead proposal without conversion or a send. */
 export const previewLeadCreate = (input: WriteSession & Readonly<{ proposal: RecordCreatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewLeadCreate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewLeadCreate(input.proposal) });
 
 /** Execute only the exact approved lead creation; never replay a mutation automatically. */
 export const executeLeadCreate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -435,7 +435,7 @@ export const leadCreateStatus = (input: WriteSession & Readonly<{ query: Custome
 
 /** Prepare a separate, create-only lead lifecycle effect under its dedicated OAuth grant. */
 export const previewLeadPromotion = (input: WriteSession & Readonly<{ proposal: LeadPromotionPreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewLeadPromotion(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewLeadPromotion(input.proposal) });
 
 /** Execute only the exact approved promotion once; never replay a mutation POST. */
 export const executeLeadPromotion = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -447,7 +447,7 @@ export const leadPromotionStatus = (input: WriteSession & Readonly<{ query: Cust
 
 /** Request one exact payment receipt proposal and its canonical tax and communication effects. */
 export const previewPaymentReceived = (input: WriteSession & Readonly<{ proposal: PaymentReceivedPreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewPaymentReceived(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewPaymentReceived(input.proposal) });
 
 /** Submit one approved receipt transition with its original idempotency key. */
 export const executePaymentReceived = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -459,7 +459,7 @@ export const paymentReceivedStatus = (input: WriteSession & Readonly<{ query: Cu
 
 /** Preview one draft quote without replaying the mutation POST. */
 export const previewQuoteCreate = (input: WriteSession & Readonly<{ proposal: QuoteCreatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewQuoteCreate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewQuoteCreate(input.proposal) });
 
 /** Execute the approved quote draft once; uncertain outcomes require status reconciliation. */
 export const executeQuoteCreate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -471,7 +471,7 @@ export const quoteCreateStatus = (input: WriteSession & Readonly<{ query: Custom
 
 /** Preview a revision to one draft quote without repeating a business write. */
 export const previewQuoteUpdate = (input: WriteSession & Readonly<{ proposal: QuoteUpdatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewQuoteUpdate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewQuoteUpdate(input.proposal) });
 
 /** Execute one approved quote revision; reconcile uncertain outcomes by status. */
 export const executeQuoteUpdate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -483,7 +483,7 @@ export const quoteUpdateStatus = (input: WriteSession & Readonly<{ query: Custom
 
 /** Preview one irreversible quote-to-service transition without executing it. */
 export const previewQuoteAccept = (input: WriteSession & Readonly<{ proposal: Readonly<{ resource_id: string }> }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewQuoteAccept(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewQuoteAccept(input.proposal) });
 
 /** Execute only the exact dashboard-approved acceptance; never replay the POST. */
 export const executeQuoteAccept = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -495,7 +495,7 @@ export const quoteAcceptStatus = (input: WriteSession & Readonly<{ query: Custom
 
 /** Preview a quote decline without changing its lifecycle state. */
 export const previewQuoteDecline = (input: WriteSession & Readonly<{ proposal: Readonly<{ resource_id: string }> }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewQuoteDecline(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewQuoteDecline(input.proposal) });
 
 /** Execute only one dashboard-approved decline; never replay the POST. */
 export const executeQuoteDecline = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -507,7 +507,7 @@ export const quoteDeclineStatus = (input: WriteSession & Readonly<{ query: Custo
 
 /** Preview canonical service creation without creating a service or sending mail. */
 export const previewServiceCreate = (input: WriteSession & Readonly<{ proposal: ServiceCreatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewServiceCreate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewServiceCreate(input.proposal) });
 
 /** Execute one dashboard-approved service creation without automatic POST replay. */
 export const executeServiceCreate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -519,7 +519,7 @@ export const serviceCreateStatus = (input: WriteSession & Readonly<{ query: Cust
 
 /** Preview a version-bound canonical service update without applying changes or notifications. */
 export const previewServiceUpdate = (input: WriteSession & Readonly<{ proposal: ServiceUpdatePreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewServiceUpdate(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewServiceUpdate(input.proposal) });
 
 /** Execute one approved update without replaying a potentially externally visible effect. */
 export const executeServiceUpdate = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -531,7 +531,7 @@ export const serviceUpdateStatus = (input: WriteSession & Readonly<{ query: Cust
 
 /** Preview a non-delivery service lifecycle transition without applying effects. */
 export const previewServiceTransition = (input: WriteSession & Readonly<{ proposal: ServiceTransitionPreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewServiceTransition(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewServiceTransition(input.proposal) });
 
 /** Execute only a dashboard-approved transition; never replay the mutation POST. */
 export const executeServiceTransition = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -543,7 +543,7 @@ export const serviceTransitionStatus = (input: WriteSession & Readonly<{ query: 
 
 /** Preview one canonical service delivery without changing state or notifying customers. */
 export const previewServiceDelivery = (input: WriteSession & Readonly<{ proposal: Readonly<{ resource_id: string }> }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewServiceDelivery(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewServiceDelivery(input.proposal) });
 
 /** Execute only the exact approved delivery and never replay its mutation POST. */
 export const executeServiceDelivery = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>
@@ -555,7 +555,7 @@ export const serviceDeliveryStatus = (input: WriteSession & Readonly<{ query: Cu
 
 /** Prepare an exact deposit preview without repeating the write request. */
 export const previewServiceDeposit = (input: WriteSession & Readonly<{ proposal: ServiceDepositPreview }>): Promise<AgentResult> =>
-  invoke({ ...input, readOnly: false, retryUnauthorized: false, operation: (client) => client.previewServiceDeposit(input.proposal) });
+  invoke({ ...input, readOnly: true, retryUnauthorized: false, operation: (client) => client.previewServiceDeposit(input.proposal) });
 
 /** Submit one trusted receipt for the approved deposit, with no automatic POST retry. */
 export const executeServiceDeposit = (input: WriteSession & Readonly<{ approval: CustomerUpdateExecution }>): Promise<AgentResult> =>

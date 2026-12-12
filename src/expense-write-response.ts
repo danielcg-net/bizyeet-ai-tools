@@ -47,7 +47,8 @@ export const validExpenseWriteFields = (value: unknown, operation: ExpenseWriteO
 
 /** Reject unexpected operation names and inputs before constructing a route. */
 export const validExpenseWriteInvocation = (value: unknown): value is ExpenseWriteInvocation => {
-  if (!exact(value, ["operation", "phase", "input"]) || (value.operation !== "create" && value.operation !== "update")) return false;
+  if (!record(value) || !exact(value, ["operation", "phase", "input"])
+    || (value.operation !== "create" && value.operation !== "update")) return false;
   const input = value.input;
   if (value.phase === "preview") return value.operation === "create"
     ? exact(input, ["record"]) && validExpenseWriteFields(input.record, "create")
