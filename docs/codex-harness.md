@@ -64,17 +64,33 @@ the Codex `/mcp` view or with `codex mcp list` before relying on its tools.
 
 ## Install the companion skill
 
-The repository copy is source material, not an automatically loaded skill. On
-a host trusted for the tenant, install the reviewed skill explicitly:
+Install the reviewed skill into the same trusted project as the MCP
+configuration. Codex discovers project skills under `.agents/skills`.
+[Codex skill locations](https://developers.openai.com/codex/skills#where-codex-loads-local-skills)
+
+Run this from the reviewed BizYeet source checkout:
+
+Use a project directory and parent path that untrusted local users cannot
+modify while installation runs. The shell checks below protect existing
+destinations; they cannot prevent a concurrent path replacement in a shared
+writable directory.
 
 ```sh
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
-cp -R skills/bizyeet "${CODEX_HOME:-$HOME/.codex}/skills/bizyeet"
+tenant_project=/absolute/path/to/trusted/tenant-project
+skill_dir="$tenant_project/.agents/skills/bizyeet"
+if [ ! -d "$tenant_project" ]; then
+  printf '%s\n' 'Choose an existing trusted tenant project.'
+elif [ -e "$skill_dir" ] || [ -L "$skill_dir" ]; then
+  printf '%s\n' 'Review the existing BizYeet skill before replacing it.'
+else
+  mkdir -p "$tenant_project/.agents/skills" &&
+    cp -R skills/bizyeet "$skill_dir"
+fi
 ```
 
-Restart Codex after installation. This makes the skill available to Codex on
-that host, so do not install a tenant-specific skill on a shared or untrusted
-host. Review changes before replacing an existing installed copy.
+Open a fresh Codex task from that project and confirm the `bizyeet` skill is
+available. MCP access still requires its own OAuth consent. Keep the skill
+and configuration in a workspace trusted for this tenant.
 
 ## MCP or CLI
 
