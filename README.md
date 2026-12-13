@@ -2,13 +2,13 @@
 
 Public CLI, shared API contracts, schemas, and Codex guidance for tenant-authorized BizYeet AI agents.
 
-The proposed release for `@bizyeet/cli@0.1.0-beta.2` uses
-`cli-v0.1.0-beta.2` and the dedicated `release-cli.yml` workflow. Verify the
-matching npm version and GitHub prerelease before installing. See
-[exact-version installation, upgrade and compatibility](https://github.com/danielcg-net/bizyeet-ai-tools/blob/main/docs/installation.md)
-and the [candidate changelog](CHANGELOG.md) for commands, scopes and remaining
-acceptance gates. Current server capabilities and live tenant permissions
-govern business operations. The hosted MCP runtime is deployed independently.
+`@bizyeet/cli@0.1.0-beta.2` is published on npm’s `beta` channel. See the
+[signed GitHub prerelease](https://github.com/danielcg-net/bizyeet-ai-tools/releases/tag/cli-v0.1.0-beta.2),
+[exact-version installation and upgrade](https://github.com/danielcg-net/bizyeet-ai-tools/blob/main/docs/installation.md), and the
+[changelog](CHANGELOG.md) for commands and scopes. The `latest` and `bootstrap`
+tags still point to `0.0.0`. Current server capabilities and live tenant
+permissions govern business operations. The hosted MCP runtime is deployed
+independently.
 The official source repository hosts the companion guidance in `docs/` and
 `skills/`, which users install separately from the CLI.
 
@@ -335,7 +335,8 @@ the payment-received API. The operation requires `payments.write` and current
 payment permission. When the preview includes an automatic customer message,
 the operation also requires `mail.send` and current mail permission. The server
 operator must enable `AGENT_PAYMENT_RECEIVED_ENABLED` before using these commands
-in that environment. The beta.2 candidate excludes these commands.
+in that environment. The published beta.2 CLI provides these commands when the
+server advertises the capability.
 
 ```sh
 bizyeet payments mark-received preview "$PAYMENT_ID"

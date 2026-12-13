@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0-beta.2] - 2026-12-01
+## [0.1.0-beta.2] - 2026-12-12
 
 - Add `bizyeet reports sales --mode cohort` and `--mode activity` for Service
   commitments and event-dated payment activity. The server requires
@@ -31,13 +31,20 @@
 - Preserve disabled CRM as an explicit error and keep customer and lead reads
   bounded under `customers.read`. Use an advertised server capability and the
   tenant's live authorization before business use.
-- Marking a payment received, expense writes, and general communication
-  preview/send are outside this beta's additions. Hosted MCP has an independent
-  release and acceptance process.
-- This candidate targets npm's `beta` channel. The protected release must
-  preserve `latest` and `bootstrap` at `0.0.0`. Verify the matching npm version
-  and GitHub prerelease before installing. Synthetic tests and an installed
-  package matrix are separate from authenticated live acceptance.
+- Add `bizyeet payments mark-received`, `bizyeet expenses create`, and
+  `bizyeet expenses update`, each with `preview`, `execute`, and `status`.
+  The server must advertise and permit the action. Payment writes require
+  `payments.write` and live payment permission. A payment receipt or review
+  email also requires `mail.send` and live mail permission. Standalone expense
+  writes require `expenses.write` and live expense permission. Each execution
+  requires human approval of the exact proposal.
+- General communication preview and send remain outside this beta. Hosted MCP
+  has an independent release and acceptance process.
+- Published on npm’s `beta` channel. The `latest` and `bootstrap` tags remain
+  at `0.0.0`. See the [signed GitHub prerelease](https://github.com/danielcg-net/bizyeet-ai-tools/releases/tag/cli-v0.1.0-beta.2)
+  and [installation and compatibility guide](docs/installation.md). The six
+  release matrix jobs and a fresh public-registry installation passed.
+  Authenticated live acceptance remains separate.
 
 ## [0.1.0-beta.1] - 2026-10-27
 
